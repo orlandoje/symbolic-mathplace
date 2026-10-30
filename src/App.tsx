@@ -36,38 +36,65 @@ function App() {
   }
 
   return (
-    <main className="flex flex-col items-center justify-center min-h-screen p-4 w-full h-full">
-      <math-field
-        className="text-4xl"
-        onFocus={() => {
-          setResult("");
-          setError("");
-        }}
-        onBlur={() => {
-          setResult(getPreviousResult(value, previousCalculation.current));
-        }}
-        onInput={(evt: any) => setValue(normalizeLatex(evt.target.value))}>
-        {value}
-      </math-field>
+    <main className="app-shell">
+      <header className="app-header">
+        <img
+          src="/symbolic-mathplace-logo.png"
+          alt=""
+          className="app-logo"
+        />
+        <div>
+          <p className="eyebrow">SYMBOLIC CALCULATOR</p>
+          <h1>Symbolic Mathplace</h1>
+        </div>
+      </header>
 
-      <button
-        type="button"
-        onClick={evaluateExpression}
-        disabled={isEvaluating}
-        className="border-2 px-4 py-2">
-        {isEvaluating ? "Evaluating..." : "Evaluate"}
-      </button>
+      <section className={`calculator-card${result || error ? " has-output" : ""}`}>
+        <div className="prompt-header">
+          <span className="prompt-dot" aria-hidden="true" />
+          <span>New calculation</span>
+        </div>
+        <div className="prompt-row">
+          <math-field
+            className="prompt-field"
+            aria-label="Math expression"
+            onFocus={() => {
+              setResult("");
+              setError("");
+            }}
+            onBlur={() => {
+              setResult(getPreviousResult(value, previousCalculation.current));
+            }}
+            onInput={(evt) => setValue(normalizeLatex(evt.target.value))}>
+            {value}
+          </math-field>
+          <button
+            type="button"
+            onClick={evaluateExpression}
+            disabled={isEvaluating}
+            className="evaluate-button">
+            {isEvaluating ? "Evaluating..." : "Evaluate"}
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
 
-      <label htmlFor="result">
-        <strong>Output:</strong>
-      </label>
-      <math-field
-        id="result"
-        className="text-4xl text-wrap w1/2 overflow-hidden"
-        read-only>
-        {result}
-      </math-field>
-      {error && <p role="alert">{error}</p>}
+        {(result || error) && (
+          <div className="result-section">
+            <div className="result-divider" />
+            <span className="result-label">Result</span>
+            {error ? (
+              <p role="alert" className="error-message">{error}</p>
+            ) : (
+              <div aria-live="polite">
+                <math-field id="result" className="result-field" read-only>
+                  {result}
+                </math-field>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+      <p className="hint">Press Evaluate to solve your expression</p>
     </main>
   );
 }

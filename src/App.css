@@ -1,2 +1,220 @@
 @import "tailwindcss";
 
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #f5f7fb;
+  background: #101218;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 50% -10%, #273149 0, transparent 42%),
+    #101218;
+}
+
+button,
+math-field {
+  font: inherit;
+}
+
+.app-shell {
+  width: min(100% - 48px, 920px);
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: clamp(48px, 10vh, 104px) 0 40px;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 32px;
+}
+
+.app-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+  object-fit: cover;
+}
+
+.eyebrow {
+  margin: 0 0 4px;
+  color: #8993ad;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+
+h1 {
+  margin: 0;
+  color: #f8f9fc;
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  letter-spacing: -0.03em;
+}
+
+.calculator-card {
+  width: min(100%, 840px);
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid #303747;
+  border-radius: 20px;
+  background: #1a1e28;
+  box-shadow: 0 24px 70px rgb(0 0 0 / 30%);
+}
+
+.prompt-header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 18px 22px 0;
+  color: #8d98b0;
+  font-size: 0.82rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.prompt-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8b7bff;
+  box-shadow: 0 0 12px #8b7bff;
+}
+
+.prompt-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 14px 18px 18px;
+}
+
+math-field {
+  --caret-color: #b6aaff;
+  --selection-background-color: #514aa066;
+  --contains-highlight-background-color: transparent;
+  color: #f5f7fb;
+}
+
+.prompt-field {
+  flex: 1;
+  min-width: 0;
+  min-height: 64px;
+  padding: 14px 12px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: clamp(1.5rem, 3.2vw, 2rem);
+}
+
+.prompt-field:focus-visible {
+  outline: 2px solid #9a8dff;
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.prompt-field::part(menu-toggle),
+.prompt-field::part(virtual-keyboard-toggle) {
+  display: none;
+}
+
+.evaluate-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #8b7bff;
+  border-radius: 11px;
+  color: white;
+  background: #7466ed;
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 150ms ease, transform 150ms ease;
+}
+
+.evaluate-button:hover:not(:disabled) {
+  background: #897bff;
+  transform: translateY(-1px);
+}
+
+.evaluate-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.result-section {
+  position: relative;
+  padding: 0 22px 22px;
+}
+
+.result-divider {
+  border-top: 1px solid #303747;
+}
+
+.result-label {
+  display: inline-block;
+  margin-top: 16px;
+  color: #8993ad;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.result-field {
+  display: block;
+  width: 100%;
+  min-height: 58px;
+  margin-top: 5px;
+  padding: 10px 0 0;
+  background: transparent;
+  font-size: clamp(1.4rem, 3vw, 1.9rem);
+}
+
+.result-field::part(menu-toggle),
+.result-field::part(virtual-keyboard-toggle) {
+  display: none;
+}
+
+.error-message {
+  margin: 10px 0 0;
+  color: #ff9a9a;
+  line-height: 1.5;
+}
+
+.hint {
+  margin: 16px 0 0;
+  color: #68728a;
+  font-size: 0.84rem;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .app-shell {
+    width: min(100% - 28px, 920px);
+    padding-top: 36px;
+  }
+
+  .prompt-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .evaluate-button {
+    justify-content: center;
+  }
+}

@@ -1,14 +1,24 @@
 /// <reference types="vite/client" />
 
-declare global {
+import type { DetailedHTMLProps, HTMLAttributes } from "react";
+
+interface MathFieldElement extends HTMLElement {
+  value: string;
+}
+
+type MathFieldInputEvent = Event & {
+  target: MathFieldElement;
+};
+
+declare module "react" {
   namespace JSX {
     interface IntrinsicElements {
-      'math-field': React.DetailedHTMLProps<
-        React.HTMLAttributes<HTMLElement> & {
+      "math-field": DetailedHTMLProps<
+        Omit<HTMLAttributes<MathFieldElement>, "onInput"> & {
           value?: string;
-          onInput?: (evt: any) => void;
+          onInput?: (event: MathFieldInputEvent) => void;
         },
-        HTMLElement
+        MathFieldElement
       >;
     }
   }

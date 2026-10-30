@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "symbolic-mathplace",
+  "productName": "Symbolic Mathplace",
   "version": "0.1.0",
   "identifier": "symbolic-mathplace",
   "build": {
@@ -12,9 +12,11 @@
   "app": {
     "windows": [
       {
-        "title": "symbolic-mathplace",
-        "width": 800,
-        "height": 600
+        "title": "Symbolic Mathplace",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 640,
+        "minHeight": 480
       }
     ],
     "security": {
