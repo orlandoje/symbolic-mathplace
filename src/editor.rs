@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use crate::model::{Caret, Node, Path, Row, closing, row_at, row_at_mut};
+use crate::model::{Caret, Node, Path, Row, closing, function_at, row_at, row_at_mut};
 
 /// A key press, as far as the editor cares.
 pub struct Key<'a> {
@@ -267,9 +267,15 @@ impl Editor {
         }) else {
             return;
         };
+        // Letters that belong to a function name stay: `sin t` holds no `int`.
+        let start = end - word.len();
+        let in_name = (0..start)
+            .any(|i| function_at(self.row(), i).is_some_and(|(name, _)| i + name.len() > start));
+        if in_name {
+            return;
+        }
         // Undoing the expansion gives back the typed letters.
         self.save();
-        let start = end - word.len();
         self.row_mut().drain(start..end);
         self.caret.index = start;
         match word {

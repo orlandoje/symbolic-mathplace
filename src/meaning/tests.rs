@@ -1,0 +1,122 @@
+use super::*;
+use crate::editor::Editor;
+use crate::editor::Key;
+
+/// Types a formula; `>` presses the right arrow.
+fn typed(keys: &str) -> Row {
+    let mut editor = Editor::default();
+    for c in keys.chars() {
+        if c == '>' {
+            editor.key(Key {
+                name: "right",
+                text: None,
+                control: false,
+                shift: false,
+            });
+        } else {
+            editor.type_char(c);
+        }
+    }
+    editor.root
+}
+
+fn means(keys: &str) -> String {
+    expression(&typed(keys)).unwrap_or_else(|e| panic!("{keys}: {}", e.message))
+}
+
+fn error(keys: &str) -> Error {
+    expression(&typed(keys)).expect_err(keys)
+}
+
+#[test]
+fn arithmetic_and_implicit_multiplication() {
+    assert_eq!(means("2x+1"), "Plus[Times[2, x], 1]");
+    assert_eq!(means("-ab"), "Times[-1, Times[a, b]]");
+    assert_eq!(means("2(x-1)"), "Times[2, Plus[x, Times[-1, 1]]]");
+    assert_eq!(means("3*-2.5"), "Times[3, Times[-1, 2.5]]");
+    assert_eq!(means("x^2>!"), "Factorial[Power[x, 2]]");
+    assert_eq!(means("a/b"), "Divide[a, b]");
+    assert_eq!(means("sqrtx"), "Sqrt[x]");
+    assert_eq!(means("{1,2}"), "List[1, 2]");
+}
+
+#[test]
+fn constants_and_reserved_letters() {
+    assert_eq!(means("e^x"), "Power[E, x]");
+    assert_eq!(means("ipi"), "Times[I, Pi]");
+    assert_eq!(means("inf"), "Infinity");
+    assert_eq!(means("C+n"), "Plus[\\[FormalCapitalC], n]");
+}
+
+#[test]
+fn relations() {
+    assert_eq!(means("x^2>=9"), "Equal[Power[x, 2], 9]");
+    assert_eq!(means("x<1"), "Less[x, 1]");
+    assert!(error("a=b=c").message.contains("Only one"));
+}
+
+#[test]
+fn functions() {
+    assert_eq!(means("sin(x)^2>"), "Power[Sin[x], 2]");
+    assert_eq!(means("sin^2>x"), "Power[Sin[x], 2]");
+    assert_eq!(means("sin^-1>x"), "ArcSin[x]");
+    assert_eq!(means("sin2x"), "Sin[Times[2, x]]");
+    assert_eq!(means("sinxcosx"), "Times[Sin[x], Cos[x]]");
+    assert_eq!(means("arctan(1)"), "ArcTan[1]");
+    assert_eq!(means("lnx+1"), "Plus[Log[x], 1]");
+    assert_eq!(means("log_2>8"), "Log[2, 8]");
+    assert!(error("sin").message.contains("argument"));
+}
+
+#[test]
+fn derivatives() {
+    assert_eq!(means("d/dx>x^3"), "D[Power[x, 3], {x, 1}]");
+    assert_eq!(means("d^2>/dx^2>>x"), "D[x, {x, 2}]");
+    assert_eq!(means("d(x+1)>/dx"), "D[Plus[x, 1], {x, 1}]");
+    assert!(error("d^2>/dx>x").message.contains("orders"));
+    assert!(error("d/dx").message.contains("nothing"));
+}
+
+#[test]
+fn integrals() {
+    // `int` leaves the caret in the body; Right from its end leaves the integral.
+    assert_eq!(means("intxdx"), "Integrate[x, x]");
+    assert_eq!(means("intdx/x"), "Integrate[Divide[1, x], x]");
+    let mut row = typed("intx^2>dx");
+    let Node::Integral { lower, .. } = &mut row[0] else {
+        panic!("no integral")
+    };
+    lower.push(Node::Sym('0'));
+    assert_eq!(expression(&row).unwrap_err().slot, Some(vec![(0, 1)]));
+    let Node::Integral { upper, .. } = &mut row[0] else {
+        unreachable!()
+    };
+    upper.push(Node::Sym('1'));
+    assert_eq!(
+        expression(&row).unwrap(),
+        "Integrate[Power[x, 2], {x, 0, 1}]"
+    );
+    assert!(error("intx").message.contains("differential"));
+}
+
+#[test]
+fn empty_slots_are_reported_where_they_are() {
+    assert_eq!(error("1/").slot, Some(vec![(0, 1)]));
+    assert_eq!(error("x^").slot, Some(vec![(1, 0)]));
+    assert_eq!(error("x+").slot, None);
+    assert!(expression(&Vec::new()).is_err());
+}
+
+#[test]
+fn nothing_typed_reaches_the_engine_as_code() {
+    for keys in ["a;Run", "x\"", "a`b", "ñ"] {
+        assert!(expression(&typed(keys)).is_err(), "{keys}");
+    }
+}
+
+#[test]
+fn empty_lists_orders_and_inverse_hyperbolics() {
+    assert_eq!(error("{").slot, Some(vec![(0, 0)]));
+    assert_eq!(error("d^>/dx>x").slot, Some(vec![(0, 0), (1, 0)]));
+    assert_eq!(means("sinh^-1>x"), "ArcSinh[x]");
+}

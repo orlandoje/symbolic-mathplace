@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use ttf_parser::{Face, GlyphId, math};
 
-use crate::model::{Caret, Node, Path, Row, closing};
+use crate::model::{Caret, Node, Path, Row, closing, function_at};
 
 pub const FONT: &[u8] = include_bytes!("../assets/fonts/STIXTwoMath-Regular.otf");
 #[derive(Debug, Clone)]
@@ -198,7 +198,14 @@ impl<'a> Engine<'a> {
         let mut stops = vec![x];
         // What a script attaches to: the (ascent, descent) of the node before it.
         let mut base = (size * 0.45, 0.0);
+        // Where the function name being drawn ends.
+        let mut name_end = 0;
         for (i, node) in row.iter().enumerate() {
+            if i >= name_end
+                && let Some((name, _)) = function_at(row, i)
+            {
+                name_end = i + name.len();
+            }
             // A script whose base was deleted gets a box where the base goes.
             let is_script = |n: &Node| matches!(n, Node::Sup { .. } | Node::Sub { .. });
             let orphan = is_script(node)
@@ -216,7 +223,10 @@ impl<'a> Engine<'a> {
                 });
                 x += size * 0.5;
             }
-            let child = self.node(node, size, &path, i, base);
+            let child = match node {
+                Node::Sym(c) if i < name_end => self.glyph(self.glyph_id(*c), size),
+                _ => self.node(node, size, &path, i, base),
+            };
             let binary = is_operator(node)
                 && i > 0
                 && !is_operator(&row[i - 1])
@@ -228,6 +238,15 @@ impl<'a> Engine<'a> {
             let width = child.width;
             out.place(child, x + space, 0.0);
             x += width + 2.0 * space;
+            // A name and a bare argument are set a little apart.
+            if i + 1 == name_end
+                && matches!(
+                    row.get(i + 1),
+                    Some(Node::Sym(_) | Node::Frac { .. } | Node::Sqrt { .. })
+                )
+            {
+                x += size * 3.0 / 18.0;
+            }
             stops.push(x);
         }
         // Even a short row is tall enough to click and to show a caret.
@@ -460,6 +479,8 @@ impl<'a> Engine<'a> {
 /// Single letters are variables, drawn with the Unicode mathematical italic letters.
 fn italic(c: char) -> char {
     match c {
+        // Constants are upright.
+        'e' | 'i' => c,
         'h' => 'ℎ',
         'a'..='z' => char::from_u32(0x1D44E + (c as u32 - 'a' as u32)).unwrap_or(c),
         'A'..='Z' => char::from_u32(0x1D434 + (c as u32 - 'A' as u32)).unwrap_or(c),
@@ -643,5 +664,25 @@ mod tests {
             .selection_box(&body.path, 0..body.stops.len() - 1)
             .unwrap();
         assert_eq!((left, right), (body.left, body.right));
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    #[test]
+    fn function_names_are_upright_and_set_apart() {
+        let engine = Engine::new(FONT).unwrap();
+        let layout = |text: &str| {
+            let row: Row = text.chars().map(Node::Sym).collect();
+            engine.layout(&row, 100.0)
+        };
+        let upright = |c| engine.glyph_id(c).0;
+        let ids = |l: &Layout| l.glyphs.iter().map(|g| g.id).collect::<Vec<_>>();
+        assert_eq!(ids(&layout("sin")), ['s', 'i', 'n'].map(upright));
+        assert_ne!(ids(&layout("sn"))[0], upright('s'));
+        let name = layout("sin").width;
+        assert!(layout("sinx").width - name > layout("x").width + 1.0);
     }
 }
