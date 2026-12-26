@@ -7,5 +7,5 @@ edition = "2024"
 anyhow = "1.0.105"
 env_logger = "0.11.13"
 gpui = "0.3.0"
-gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland"] }
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
 ttf-parser = "0.25.1"

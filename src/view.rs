@@ -3,12 +3,13 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, Bounds, Context, DispatchPhase, Entity, FocusHandle, FontId, GlyphId, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window, canvas, div,
-    fill, point, prelude::*, px, rgb, size,
+    App, Bounds, Context, Decorations, DispatchPhase, Entity, FocusHandle, FontId, GlyphId,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window,
+    canvas, div, fill, point, prelude::*, px, rgb, size,
 };
 
 use crate::{
+    chrome,
     editor::{Editor, Key},
     layout::{Engine, Layout, Rule},
     model::Caret,
@@ -68,21 +69,29 @@ impl View {
 }
 
 impl Render for View {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Draw our own frame only where the compositor draws none.
+        let framed = matches!(window.window_decorations(), Decorations::Client { .. });
+        let resizable = framed && !window.is_maximized();
         let view = cx.entity();
         let layout = Rc::new(self.engine.layout(&self.editor.root, FONT_SIZE));
         div()
             .size_full()
+            .flex()
+            .flex_col()
             .bg(rgb(BASE))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
+            .children(framed.then(|| chrome::title_bar("Mathplace")))
             .child(
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, cx| paint(&view, layout, bounds, window, cx),
                 )
-                .size_full(),
+                .flex_1()
+                .w_full(),
             )
+            .children(resizable.then(chrome::resize_edges).into_iter().flatten())
     }
 }
 
@@ -138,7 +147,10 @@ fn paint(
     let down = view.clone();
     let hit_down = hit.clone();
     window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-        if phase != DispatchPhase::Bubble || event.button != MouseButton::Left {
+        if phase != DispatchPhase::Bubble
+            || event.button != MouseButton::Left
+            || !bounds.contains(&event.position)
+        {
             return;
         }
         let Some(caret) = hit_down(event.position) else {
