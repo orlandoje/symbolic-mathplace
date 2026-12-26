@@ -1,0 +1,11 @@
+[package]
+name = "symbolic-mathplace"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+env_logger = "0.11.13"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland"] }
+ttf-parser = "0.25.1"

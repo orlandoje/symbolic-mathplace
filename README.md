@@ -1,15 +1,25 @@
-# Tauri + React + Typescript
+# Symbolic Mathplace
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+A desktop math editor written in Rust with [GPUI](https://github.com/zed-industries/gpui). Formulas are typed and edited in their 2D form; evaluation with Wolfram Engine is not wired up yet.
 
-## Wolfram Engine
+## Run
 
-The Evaluate button runs `wolframscript` and converts the input from TeX to
-Wolfram Language, then returns the result as LaTeX. Make sure `wolframscript`
-is available on the application's `PATH`. If it is installed elsewhere, set
-the `WOLFRAM_SCRIPT` environment variable to its executable path before
-starting the app.
+```sh
+cargo run
+cargo test
+```
 
-## Recommended IDE Setup
+Developed under WSL, where it asks Mesa for the Windows GPU. Only the Wayland backend is enabled.
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+## Keys
+
+| Type | Result |
+|---|---|
+| `/` `^` `_` | fraction, power, subscript |
+| `(` `[` `{` | paired brackets |
+| `sqrt` `int` `pi` `inf` | root, integral, π, ∞ |
+| arrows, Home, End, Tab | move; Tab goes to the next empty slot |
+| Shift+arrows, drag, Ctrl+A | select |
+| Ctrl+Z, Ctrl+Y | undo, redo |
+
+The math font is [STIX Two Math](https://github.com/stipub/stixfonts), under the SIL Open Font License (`assets/fonts/OFL.txt`).

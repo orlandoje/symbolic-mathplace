@@ -1,0 +1,647 @@
+//! Math layout: formula tree + OpenType MATH font -> positioned glyphs, rules and caret slots.
+//! Coordinates are in pixels, y grows downward, and y = 0 is the baseline of the outer row.
+
+use std::ops::Range;
+
+use ttf_parser::{Face, GlyphId, math};
+
+use crate::model::{Caret, Node, Path, Row, closing};
+
+pub const FONT: &[u8] = include_bytes!("../assets/fonts/STIXTwoMath-Regular.otf");
+#[derive(Debug, Clone)]
+pub struct Glyph {
+    pub id: u16,
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct Rule {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// The clickable area of one row, with one caret stop before each node and one at the end.
+#[derive(Debug, Clone)]
+pub struct Slot {
+    pub path: Path,
+    pub baseline: f32,
+    pub ascent: f32,
+    pub descent: f32,
+    pub stops: Vec<f32>,
+    pub left: f32,
+    pub right: f32,
+    /// How far outside the row a click still counts as inside it.
+    pub reach: f32,
+}
+
+#[derive(Default, Debug)]
+pub struct Layout {
+    pub width: f32,
+    pub ascent: f32,
+    pub descent: f32,
+    pub glyphs: Vec<Glyph>,
+    pub rules: Vec<Rule>,
+    pub slots: Vec<Slot>,
+    /// Boxes marking empty slots.
+    pub placeholders: Vec<Rule>,
+}
+impl Layout {
+    /// Appends `child` with its origin at (dx, dy), as child `slot` of node `node`.
+    fn place(&mut self, child: Layout, dx: f32, dy: f32) {
+        self.width = self.width.max(dx + child.width);
+        self.ascent = self.ascent.max(child.ascent - dy);
+        self.descent = self.descent.max(child.descent + dy);
+        self.glyphs.extend(child.glyphs.into_iter().map(|mut g| {
+            g.x += dx;
+            g.y += dy;
+            g
+        }));
+        self.rules.extend(child.rules.into_iter().map(|mut r| {
+            r.x += dx;
+            r.y += dy;
+            r
+        }));
+        self.placeholders
+            .extend(child.placeholders.into_iter().map(|mut r| {
+                r.x += dx;
+                r.y += dy;
+                r
+            }));
+        self.slots.extend(child.slots.into_iter().map(|mut s| {
+            s.baseline += dy;
+            s.left += dx;
+            s.right += dx;
+            s.stops.iter_mut().for_each(|x| *x += dx);
+            s
+        }));
+    }
+
+    /// Finds the caret position for a click: the smallest slot under the point
+    /// (or the nearest one), then the closest stop in it.
+    pub fn hit(&self, x: f32, y: f32) -> Option<Caret> {
+        let distance = |s: &Slot| {
+            let dx = (s.left - x).max(x - s.right).max(0.0);
+            let dy = (s.baseline - s.ascent - y)
+                .max(y - s.baseline - s.descent)
+                .max(0.0);
+            (dx.hypot(dy) - s.reach).max(0.0)
+        };
+        let area = |s: &Slot| (s.right - s.left) * (s.ascent + s.descent);
+        let slot = self.slots.iter().min_by(|a, b| {
+            distance(a)
+                .total_cmp(&distance(b))
+                .then(area(a).total_cmp(&area(b)))
+        })?;
+        let (index, _) = slot
+            .stops
+            .iter()
+            .enumerate()
+            .min_by(|a, b| (a.1 - x).abs().total_cmp(&(b.1 - x).abs()))?;
+        Some(Caret {
+            path: slot.path.clone(),
+            index,
+        })
+    }
+
+    /// The highlight for a selected range as (left, right, top, bottom).
+    pub fn selection_box(&self, path: &Path, range: Range<usize>) -> Option<(f32, f32, f32, f32)> {
+        let slot = self.slots.iter().find(|s| s.path == *path)?;
+        Some((
+            *slot.stops.get(range.start)?,
+            *slot.stops.get(range.end)?,
+            slot.baseline - slot.ascent,
+            slot.baseline + slot.descent,
+        ))
+    }
+
+    /// The caret line as (x, top, bottom).
+    pub fn caret_line(&self, caret: &Caret) -> Option<(f32, f32, f32)> {
+        let slot = self.slots.iter().find(|s| s.path == caret.path)?;
+        let x = *slot.stops.get(caret.index)?;
+        Some((x, slot.baseline - slot.ascent, slot.baseline + slot.descent))
+    }
+}
+
+pub struct Engine<'a> {
+    face: Face<'a>,
+    math: math::Table<'a>,
+    constants: math::Constants<'a>,
+}
+
+impl<'a> Engine<'a> {
+    pub fn new(data: &'a [u8]) -> anyhow::Result<Self> {
+        let face = Face::parse(data, 0)?;
+        let math = face
+            .tables()
+            .math
+            .ok_or_else(|| anyhow::anyhow!("font has no MATH table"))?;
+        let constants = math
+            .constants
+            .ok_or_else(|| anyhow::anyhow!("font has no MATH constants"))?;
+        Ok(Self {
+            face,
+            math,
+            constants,
+        })
+    }
+
+    pub fn layout(&self, row: &Row, size: f32) -> Layout {
+        self.row(row, size, Vec::new())
+    }
+
+    /// Font units to pixels.
+    fn px(&self, units: i32, size: f32) -> f32 {
+        units as f32 * size / self.face.units_per_em() as f32
+    }
+
+    fn glyph_id(&self, c: char) -> GlyphId {
+        self.face.glyph_index(c).unwrap_or(GlyphId(0))
+    }
+
+    /// (advance, ascent, descent) of a glyph in pixels.
+    fn metrics(&self, id: GlyphId, size: f32) -> (f32, f32, f32) {
+        let advance = self.face.glyph_hor_advance(id).unwrap_or(0);
+        let (top, bottom) = self
+            .face
+            .glyph_bounding_box(id)
+            .map_or((0, 0), |b| (b.y_max as i32, b.y_min as i32));
+        (
+            self.px(advance as i32, size),
+            self.px(top, size),
+            self.px(-bottom, size),
+        )
+    }
+
+    fn glyph(&self, id: GlyphId, size: f32) -> Layout {
+        let (width, ascent, descent) = self.metrics(id, size);
+        Layout {
+            width,
+            ascent,
+            descent,
+            glyphs: vec![Glyph {
+                id: id.0,
+                x: 0.0,
+                y: 0.0,
+                size,
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn row(&self, row: &Row, size: f32, path: Path) -> Layout {
+        let mut out = Layout::default();
+        let mut x = 0.0;
+        let mut stops = vec![x];
+        // What a script attaches to: the (ascent, descent) of the node before it.
+        let mut base = (size * 0.45, 0.0);
+        for (i, node) in row.iter().enumerate() {
+            // A script whose base was deleted gets a box where the base goes.
+            let is_script = |n: &Node| matches!(n, Node::Sup { .. } | Node::Sub { .. });
+            let orphan = is_script(node)
+                && row[..i]
+                    .iter()
+                    .rev()
+                    .find(|n| !is_script(n))
+                    .is_none_or(is_operator);
+            if orphan && (i == 0 || !is_script(&row[i - 1])) {
+                out.placeholders.push(Rule {
+                    x,
+                    y: -size * 0.6,
+                    width: size * 0.45,
+                    height: size * 0.65,
+                });
+                x += size * 0.5;
+            }
+            let child = self.node(node, size, &path, i, base);
+            let binary = is_operator(node)
+                && i > 0
+                && !is_operator(&row[i - 1])
+                && row[i - 1] != Node::Sym(',');
+            let space = if binary { size * 4.0 / 18.0 } else { 0.0 };
+            if !matches!(node, Node::Sup { .. } | Node::Sub { .. }) {
+                base = (child.ascent, child.descent);
+            }
+            let width = child.width;
+            out.place(child, x + space, 0.0);
+            x += width + 2.0 * space;
+            stops.push(x);
+        }
+        // Even a short row is tall enough to click and to show a caret.
+        out.ascent = out.ascent.max(size * 0.7);
+        out.descent = out.descent.max(size * 0.2);
+        if row.is_empty() {
+            x = size * 0.55;
+            stops = vec![x / 2.0];
+            out.placeholders.push(Rule {
+                x: size * 0.05,
+                y: -size * 0.6,
+                width: size * 0.45,
+                height: size * 0.65,
+            });
+        }
+        out.width = x;
+        out.slots.push(Slot {
+            path,
+            baseline: 0.0,
+            ascent: out.ascent,
+            descent: out.descent,
+            stops,
+            left: 0.0,
+            right: x,
+            reach: size * 0.15,
+        });
+        out
+    }
+
+    fn node(
+        &self,
+        node: &Node,
+        size: f32,
+        path: &Path,
+        index: usize,
+        (base_ascent, base_descent): (f32, f32),
+    ) -> Layout {
+        let child = |row: &Row, size: f32, slot: usize| {
+            let mut p = path.clone();
+            p.push((index, slot));
+            self.row(row, size, p)
+        };
+        let c = self.constants;
+        let script = size * c.script_percent_scale_down() as f32 / 100.0;
+        let units = |v: math::MathValue| self.px(v.value as i32, size);
+        let axis = units(c.axis_height());
+        match node {
+            Node::Sym(ch) => self.glyph(self.glyph_id(italic(*ch)), size),
+            Node::Frac { num, den } => {
+                let num = child(num, size, 0);
+                let den = child(den, size, 1);
+                let rule = units(c.fraction_rule_thickness());
+                let up = units(c.fraction_numerator_display_style_shift_up()).max(
+                    axis + rule / 2.0 + units(c.fraction_num_display_style_gap_min()) + num.descent,
+                );
+                let down = units(c.fraction_denominator_display_style_shift_down()).max(
+                    units(c.fraction_denom_display_style_gap_min()) + den.ascent - axis
+                        + rule / 2.0,
+                );
+                let pad = size * 0.1;
+                let width = num.width.max(den.width) + 2.0 * pad;
+                let mut out = Layout::default();
+                let (num_x, den_x) = ((width - num.width) / 2.0, (width - den.width) / 2.0);
+                out.place(num, num_x, -up);
+                out.place(den, den_x, down);
+                out.rules.push(Rule {
+                    x: 0.0,
+                    y: -axis - rule / 2.0,
+                    width,
+                    height: rule,
+                });
+                out.width = width;
+                out
+            }
+            Node::Sup { exp } => {
+                let exp = child(exp, script, 0);
+                let up = units(c.superscript_shift_up())
+                    .max(base_ascent - units(c.superscript_baseline_drop_max()))
+                    .max(exp.descent + units(c.superscript_bottom_min()));
+                let mut out = Layout::default();
+                out.place(exp, 0.0, -up);
+                out.width += units(c.space_after_script());
+                out
+            }
+            Node::Sub { sub } => {
+                let sub = child(sub, script, 0);
+                let down = units(c.subscript_shift_down())
+                    .max(base_descent + units(c.subscript_baseline_drop_min()))
+                    .max(sub.ascent - units(c.subscript_top_max()));
+                let mut out = Layout::default();
+                out.place(sub, 0.0, down);
+                out.width += units(c.space_after_script());
+                out
+            }
+            Node::Sqrt { body } => {
+                let body = child(body, size, 0);
+                let rule = units(c.radical_rule_thickness());
+                let gap = units(c.radical_display_style_vertical_gap());
+                let target = body.ascent + body.descent + gap + rule;
+                let (sign, _) = self.stretch(self.glyph_id('√'), target, size);
+                // Any height the sign has to spare is shared above and below.
+                let spare = (sign.ascent + sign.descent - target).max(0.0);
+                let top = -(body.ascent + gap + spare / 2.0 + rule);
+                let dy = top + sign.ascent;
+                let sign_width = sign.width;
+                let width = body.width;
+                let mut out = Layout::default();
+                out.place(sign, 0.0, dy);
+                out.place(body, sign_width, 0.0);
+                out.rules.push(Rule {
+                    x: sign_width,
+                    y: top,
+                    width,
+                    height: rule,
+                });
+                out.ascent = out.ascent.max(units(c.radical_extra_ascender()) - top);
+                out
+            }
+            Node::Fence { open, body } => {
+                let body = child(body, size, 0);
+                let target = 1.9 * (body.ascent - axis).max(body.descent + axis);
+                let fence = |ch: char| {
+                    let base = self.glyph_id(ch);
+                    let plain = self.glyph(base, size);
+                    if target <= plain.ascent + plain.descent {
+                        return (plain, 0.0);
+                    }
+                    let (sign, _) = self.stretch(base, target, size);
+                    let shift = (sign.ascent - sign.descent) / 2.0 - axis;
+                    (sign, shift)
+                };
+                let (left, left_dy) = fence(*open);
+                let (right, right_dy) = fence(closing(*open));
+                let body_x = left.width;
+                let right_x = body_x + body.width;
+                let mut out = Layout::default();
+                out.place(left, 0.0, left_dy);
+                out.place(body, body_x, 0.0);
+                out.place(right, right_x, right_dy);
+                out
+            }
+            Node::Integral { lower, upper, body } => {
+                let body = child(body, size, 2);
+                let lower = child(lower, script, 0);
+                let upper = child(upper, script, 1);
+                // The sign is centered on the math axis and must cover the body.
+                let target = self
+                    .px(c.display_operator_min_height() as i32, size)
+                    .max(2.0 * (body.ascent - axis).max(body.descent + axis));
+                let base = self.glyph_id('∫');
+                let (sign, italic_correction) = self.stretch(base, target, size);
+                let shift = (sign.ascent - sign.descent) / 2.0 - axis;
+                let top = shift - sign.ascent;
+                let bottom = shift + sign.descent;
+                let sign_width = sign.width;
+                let mut out = Layout::default();
+                out.place(sign, 0.0, shift);
+                let upper_y = top + upper.ascent / 2.0;
+                let lower_y = bottom;
+                out.place(upper, sign_width + size * 0.05, upper_y);
+                out.place(lower, sign_width - italic_correction, lower_y);
+                let body_x = out.width + size * 0.15;
+                out.place(body, body_x, 0.0);
+                out
+            }
+        }
+    }
+    /// A vertically stretched version of `base` at least `target` pixels tall,
+    /// and its italic correction.
+    fn stretch(&self, base: GlyphId, target: f32, size: f32) -> (Layout, f32) {
+        let italic_of = |id: GlyphId| {
+            self.math
+                .glyph_info
+                .and_then(|i| i.italic_corrections)
+                .and_then(|v| v.get(id))
+                .map_or(0.0, |v| self.px(v.value as i32, size))
+        };
+        let variants = self.math.variants;
+        let Some((variants, construction)) =
+            variants.and_then(|v| Some((v, v.vertical_constructions.get(base)?)))
+        else {
+            return (self.glyph(base, size), italic_of(base));
+        };
+        for variant in construction.variants {
+            if self.px(variant.advance_measurement as i32, size) >= target {
+                let id = variant.variant_glyph;
+                return (self.glyph(id, size), italic_of(id));
+            }
+        }
+        let Some(assembly) = construction.assembly else {
+            let id = construction
+                .variants
+                .last()
+                .map_or(base, |v| v.variant_glyph);
+            return (self.glyph(id, size), italic_of(id));
+        };
+
+        // Build the sign from parts, bottom to top, repeating the extenders.
+        let overlap = variants.min_connector_overlap as i32;
+        let mut repeats = 0;
+        let parts = loop {
+            let mut parts = Vec::new();
+            for part in assembly.parts {
+                let count = if part.part_flags.extender() {
+                    repeats
+                } else {
+                    1
+                };
+                parts.extend(std::iter::repeat_n(part, count));
+            }
+            let height: i32 = parts.iter().map(|p| p.full_advance as i32 - overlap).sum();
+            if self.px(height + overlap, size) >= target || repeats >= 32 {
+                break parts;
+            }
+            repeats += 1;
+        };
+        let mut out = Layout::default();
+        let mut bottom = 0.0;
+        for part in &parts {
+            let piece = self.glyph(part.glyph_id, size);
+            let y = bottom - piece.descent;
+            out.place(piece, 0.0, y);
+            bottom -= self.px(part.full_advance as i32 - overlap, size);
+        }
+        let italic = self.px(assembly.italics_correction.value as i32, size);
+        (out, italic)
+    }
+}
+
+/// Single letters are variables, drawn with the Unicode mathematical italic letters.
+fn italic(c: char) -> char {
+    match c {
+        'h' => 'ℎ',
+        'a'..='z' => char::from_u32(0x1D44E + (c as u32 - 'a' as u32)).unwrap_or(c),
+        'A'..='Z' => char::from_u32(0x1D434 + (c as u32 - 'A' as u32)).unwrap_or(c),
+        '-' => '−',
+        '*' => '⋅',
+        _ => c,
+    }
+}
+
+fn is_operator(node: &Node) -> bool {
+    matches!(node, Node::Sym('+' | '-' | '=' | '<' | '>' | '*'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// ∫₀¹ x²/(x+1) dx
+    fn sample() -> Row {
+        use Node::*;
+        let syms = |s: &str| s.chars().map(Sym).collect::<Row>();
+        vec![Integral {
+            lower: syms("0"),
+            upper: syms("1"),
+            body: vec![
+                Frac {
+                    num: vec![Sym('x'), Sup { exp: syms("2") }],
+                    den: syms("x+1"),
+                },
+                Sym('d'),
+                Sym('x'),
+            ],
+        }]
+    }
+
+    const SIZE: f32 = 100.0;
+    const NUM: [(usize, usize); 2] = [(0, 2), (0, 0)];
+    const DEN: [(usize, usize); 2] = [(0, 2), (0, 1)];
+
+    fn layout() -> Layout {
+        Engine::new(FONT).unwrap().layout(&sample(), SIZE)
+    }
+
+    fn slot<'a>(layout: &'a Layout, path: &[(usize, usize)]) -> &'a Slot {
+        layout.slots.iter().find(|s| s.path == path).unwrap()
+    }
+
+    #[test]
+    fn fraction_stacks_around_its_rule() {
+        let l = layout();
+        let rule = &l.rules[0];
+        let (num, den) = (slot(&l, &NUM), slot(&l, &DEN));
+        assert!(num.baseline + num.descent <= rule.y);
+        assert!(den.baseline - den.ascent >= rule.y + rule.height);
+    }
+
+    #[test]
+    fn integral_sign_covers_its_body() {
+        let engine = Engine::new(FONT).unwrap();
+        let l = engine.layout(&sample(), SIZE);
+        let body = slot(&l, &[(0, 2)]);
+        // The sign is what sits at the left edge.
+        let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+        for g in l.glyphs.iter().filter(|g| g.x == 0.0) {
+            let (_, ascent, descent) = engine.metrics(GlyphId(g.id), g.size);
+            top = top.min(g.y - ascent);
+            bottom = bottom.max(g.y + descent);
+        }
+        assert!(top <= body.baseline - body.ascent + 1.0);
+        assert!(bottom >= body.baseline + body.descent - 1.0);
+    }
+
+    #[test]
+    fn integral_sign_stretches_past_the_ready_made_sizes() {
+        let engine = Engine::new(FONT).unwrap();
+        for target in [2.0 * SIZE, 8.0 * SIZE] {
+            let (sign, _) = engine.stretch(engine.glyph_id('∫'), target, SIZE);
+            assert!(sign.ascent + sign.descent >= target);
+        }
+    }
+
+    #[test]
+    fn a_near_miss_stays_in_the_nearby_slot() {
+        let l = layout();
+        for path in [&[(0, 0)][..], &[(0, 1)][..]] {
+            let s = slot(&l, path);
+            let right = s.stops[s.stops.len() - 1];
+            let caret = l.hit(right + 5.0, s.baseline - 1.0).unwrap();
+            assert_eq!((caret.path.as_slice(), caret.index), (path, 1));
+        }
+        let body = slot(&l, &[(0, 2)]);
+        let end = body.stops[body.stops.len() - 1];
+        let above_dx = l.hit(end - 1.0, body.baseline - SIZE * 0.75).unwrap();
+        assert_eq!(above_dx.path, body.path);
+        assert_eq!(above_dx.index, body.stops.len() - 1);
+    }
+    #[test]
+    fn click_picks_the_slot_and_the_nearer_side() {
+        let l = layout();
+        for path in [&NUM[..], &DEN[..]] {
+            let s = slot(&l, path);
+            let y = s.baseline - 1.0;
+            let first = l.hit(s.stops[0] + 1.0, y).unwrap();
+            assert_eq!((first.path.as_slice(), first.index), (path, 0));
+            let last = l.hit(s.stops[s.stops.len() - 1] - 1.0, y).unwrap();
+            assert_eq!(last.index, s.stops.len() - 1);
+        }
+    }
+
+    #[test]
+    fn click_on_an_exponent_goes_into_the_exponent() {
+        let l = layout();
+        let exp = slot(&l, &[(0, 2), (0, 0), (1, 0)]);
+        let caret = l
+            .hit(exp.stops[0] + 1.0, exp.baseline - exp.ascent / 2.0)
+            .unwrap();
+        assert_eq!(caret.path, exp.path);
+    }
+
+    #[test]
+    fn empty_slots_show_a_box_that_can_be_clicked() {
+        let engine = Engine::new(FONT).unwrap();
+        let row = vec![Node::Frac {
+            num: vec![],
+            den: vec![],
+        }];
+        let l = engine.layout(&row, SIZE);
+        assert_eq!(l.placeholders.len(), 2);
+        for (i, path) in [vec![(0, 0)], vec![(0, 1)]].into_iter().enumerate() {
+            let b = &l.placeholders[i];
+            let caret = l.hit(b.x + b.width / 2.0, b.y + b.height / 2.0).unwrap();
+            assert_eq!(caret, Caret { path, index: 0 });
+        }
+    }
+
+    #[test]
+    fn roots_and_fences_cover_their_contents() {
+        let engine = Engine::new(FONT).unwrap();
+        let tall = vec![Node::Frac {
+            num: vec![Node::Sym('a')],
+            den: vec![Node::Sym('b')],
+        }];
+        let inner = engine.layout(&tall, SIZE);
+        let root = engine.layout(&vec![Node::Sqrt { body: tall.clone() }], SIZE);
+        assert!(root.ascent >= inner.ascent && root.descent >= inner.descent - 1.0);
+        let fence = Node::Fence {
+            open: '(',
+            body: tall,
+        };
+        let fenced = engine.layout(&vec![fence], SIZE);
+        assert!(fenced.ascent + fenced.descent >= 0.9 * (inner.ascent + inner.descent));
+    }
+
+    #[test]
+    fn only_binary_operators_are_spaced() {
+        let engine = Engine::new(FONT).unwrap();
+        let width = |text: &str| {
+            let row: Row = text.chars().map(Node::Sym).collect();
+            engine.layout(&row, SIZE).width
+        };
+        assert!(width("a-b") - width("ab") > width("-b") - width("b") + 1.0);
+    }
+
+    #[test]
+    fn a_script_without_a_base_shows_a_box() {
+        let engine = Engine::new(FONT).unwrap();
+        let boxes = |row: Row| engine.layout(&row, SIZE).placeholders.len();
+        let sup = || Node::Sup {
+            exp: vec![Node::Sym('2')],
+        };
+        assert_eq!(boxes(vec![sup()]), 1);
+        assert_eq!(boxes(vec![Node::Sym('+'), sup()]), 1);
+        assert_eq!(boxes(vec![Node::Sym('x'), sup()]), 0);
+    }
+
+    #[test]
+    fn selection_spans_its_nodes() {
+        let l = layout();
+        let body = slot(&l, &[(0, 2)]);
+        let (left, right, _, _) = l
+            .selection_box(&body.path, 0..body.stops.len() - 1)
+            .unwrap();
+        assert_eq!((left, right), (body.left, body.right));
+    }
+}
