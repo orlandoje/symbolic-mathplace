@@ -1,6 +1,8 @@
 mod chrome;
 mod editor;
+mod kernel;
 mod layout;
+mod meaning;
 mod model;
 mod view;
 

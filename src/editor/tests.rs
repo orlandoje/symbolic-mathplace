@@ -277,3 +277,11 @@ fn a_second_script_continues_the_first() {
     editor.type_char('3');
     assert_eq!(show(&editor.root), "xsup(23)");
 }
+
+#[test]
+fn words_do_not_expand_across_a_function_name() {
+    for text in ["sint", "sinf", "expi"] {
+        assert_eq!(show(&typed(text).root), text);
+    }
+    assert_eq!(show(&typed("sinpi").root), "sinπ");
+}

@@ -4777,6 +4777,7 @@ dependencies = [
  "env_logger",
  "gpui",
  "gpui_platform",
+ "serde_json",
  "ttf-parser",
 ]
 

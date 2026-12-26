@@ -88,3 +88,43 @@ pub fn row_at_mut<'a>(mut row: &'a mut Row, path: &[(usize, usize)]) -> &'a mut 
     }
     row
 }
+
+/// Function names and their Wolfram heads; a name comes before any it starts with.
+const FUNCTIONS: [(&str, &str); 18] = [
+    ("arcsin", "ArcSin"),
+    ("arccos", "ArcCos"),
+    ("arctan", "ArcTan"),
+    ("arcsec", "ArcSec"),
+    ("arccsc", "ArcCsc"),
+    ("arccot", "ArcCot"),
+    ("sinh", "Sinh"),
+    ("cosh", "Cosh"),
+    ("tanh", "Tanh"),
+    ("sin", "Sin"),
+    ("cos", "Cos"),
+    ("tan", "Tan"),
+    ("sec", "Sec"),
+    ("csc", "Csc"),
+    ("cot", "Cot"),
+    ("log", "Log"),
+    ("exp", "Exp"),
+    ("ln", "Log"),
+];
+
+/// Further names that only take a plain argument.
+const MORE_FUNCTIONS: [(&str, &str); 2] = [("erfc", "Erfc"), ("erf", "Erf")];
+
+/// The function whose name is spelled by the symbols starting at `start`.
+pub fn function_at(row: &[Node], start: usize) -> Option<(&'static str, &'static str)> {
+    FUNCTIONS
+        .into_iter()
+        .chain(MORE_FUNCTIONS)
+        .find(|(name, _)| {
+            row.get(start..start + name.len()).is_some_and(|nodes| {
+                nodes
+                    .iter()
+                    .zip(name.chars())
+                    .all(|(node, c)| *node == Node::Sym(c))
+            })
+        })
+}

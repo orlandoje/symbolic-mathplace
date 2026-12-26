@@ -1,0 +1,144 @@
+use serde_json::json;
+
+use super::*;
+use crate::{editor::Editor, meaning};
+
+fn s(text: &str) -> Value {
+    json!(text.chars().map(|c| c as u32).collect::<Vec<_>>())
+}
+
+fn syms(text: &str) -> Row {
+    text.chars().map(Node::Sym).collect()
+}
+
+#[test]
+fn boxes_become_a_formula() {
+    let boxes = json!([
+        "row",
+        [
+            ["frac", s("1"), ["sqrt", s("π")]],
+            s(" "),
+            s("log"),
+            s("("),
+            ["sup", s("x"), s("2")],
+            s(")"),
+        ]
+    ]);
+    assert_eq!(
+        formula(&boxes).unwrap(),
+        vec![
+            Node::Frac {
+                num: syms("1"),
+                den: vec![Node::Sqrt { body: syms("π") }],
+            },
+            Node::Sym('l'),
+            Node::Sym('o'),
+            Node::Sym('g'),
+            Node::Fence {
+                open: '(',
+                body: vec![Node::Sym('x'), Node::Sup { exp: syms("2") }],
+            },
+        ]
+    );
+}
+
+#[test]
+fn special_characters_are_translated_or_refused() {
+    assert_eq!(formula(&s("\u{f74d}\u{f74e}\u{f7c1}")), None);
+    assert_eq!(
+        formula(&s("\u{f74d}\u{f74e}\u{f81c}")).unwrap(),
+        syms("eiC")
+    );
+}
+
+#[test]
+fn an_integral_takes_the_rest_of_its_row() {
+    let boxes = json!([
+        "row",
+        [["subsup", s("∫"), s("0"), s("1")], s("x"), s("\u{f74c}"),]
+    ]);
+    assert_eq!(
+        formula(&boxes).unwrap(),
+        vec![Node::Integral {
+            lower: syms("0"),
+            upper: syms("1"),
+            body: syms("xd"),
+        }]
+    );
+}
+
+#[test]
+fn output_is_read_after_any_messages() {
+    let ok = format!("Solve::warn: x\nmp:[{},\"2\"]\n", s("2"));
+    assert_eq!(read(&ok), Ok(Answer::Formula(syms("2"))));
+    let text = "mp:[\"$Failed\",\"CubeRoot[x]\"]";
+    assert_eq!(read(text), Ok(Answer::Text("CubeRoot[x]".into())));
+    assert!(read("mp:\"timeout\"").unwrap_err().contains("30 seconds"));
+    assert_eq!(read("\nNot activated.\n"), Err("Not activated.".into()));
+}
+
+#[test]
+fn the_expression_is_substituted_once() {
+    assert!(program("Plus[1, 2]").contains("value = Plus[1, 2];"));
+}
+
+#[test]
+#[ignore = "needs an activated Wolfram Engine"]
+fn the_engine_answers() {
+    let evaluate_typed = |keys: &str| {
+        let mut editor = Editor::default();
+        keys.chars().for_each(|c| editor.type_char(c));
+        let expression = meaning::expression(&editor.root).unwrap();
+        evaluate(&expression).unwrap_or_else(|e| panic!("{keys}: {e}"))
+    };
+    assert_eq!(evaluate_typed("1+1"), Answer::Formula(syms("2")));
+    assert_eq!(evaluate_typed("C+C"), {
+        let two_c = syms("2C");
+        Answer::Formula(two_c)
+    });
+    for keys in ["x^2", "intsinxdx", "sin(pi/3", "lnx+e^x", "x<1"] {
+        let mut editor = Editor::default();
+        keys.chars().for_each(|c| editor.type_char(c));
+        let expression = meaning::expression(&editor.root).expect(keys);
+        let answer = evaluate(&expression);
+        assert!(
+            matches!(answer, Ok(Answer::Formula(_))),
+            "{keys}: {answer:?}"
+        );
+    }
+    for expression in [
+        "Equal[Power[x, 2], 9]",
+        "Equal[Power[x, 2], -1]",
+        "Integrate[Divide[1, Sqrt[Plus[1, Power[x, 2]]]], x]",
+        "Integrate[Divide[1, x], x]",
+        "Integrate[Divide[1, x], {x, 0, 1}]",
+        "Plus[Erf[z], Times[Sqrt[Pi], Log[2, x]]]",
+    ] {
+        let answer = evaluate(expression);
+        println!("{expression} -> {answer:?}");
+        assert!(matches!(answer, Ok(Answer::Formula(_))), "{expression}");
+    }
+}
+
+#[test]
+fn precision_marks_are_dropped_from_numbers() {
+    assert_eq!(formula(&s("2.5`")).unwrap(), syms("2.5"));
+    assert_eq!(formula(&s("1.2`20.")).unwrap(), syms("1.2"));
+}
+
+#[test]
+#[ignore = "needs an activated Wolfram Engine"]
+fn the_engine_answers_in_decimals_and_in_text() {
+    let decimal = evaluate("Plus[1.5, 1]");
+    assert_eq!(decimal, Ok(Answer::Formula(syms("2.5"))));
+    let matrix = evaluate("CubeRoot[x]");
+    assert!(matches!(matrix, Ok(Answer::Text(_))), "{matrix:?}");
+    println!("{:?}", evaluate("Times[1.0, Power[10, 20]]"));
+}
+
+#[test]
+fn large_numbers_are_drawn_as_powers_of_ten() {
+    let mut expected = syms("1×10");
+    expected.push(Node::Sup { exp: syms("20") });
+    assert_eq!(formula(&s("1.`*^20")).unwrap(), expected);
+}
