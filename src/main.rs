@@ -1,3 +1,4 @@
+mod chrome;
 mod editor;
 mod layout;
 mod model;
@@ -11,23 +12,7 @@ use view::View;
 
 const FONT_FAMILY: &str = "STIX Two Math";
 
-/// Under WSL, Mesa draws on the CPU unless told to use the Windows GPU through
-/// Direct3D 12. Variables the user has already set are left alone.
-fn use_wsl_gpu() {
-    if !std::path::Path::new("/dev/dxg").exists() {
-        return;
-    }
-    // EGL_LOG_LEVEL hides Mesa's warnings from probing drivers that WSL lacks.
-    for (name, value) in [("GALLIUM_DRIVER", "d3d12"), ("EGL_LOG_LEVEL", "fatal")] {
-        if std::env::var_os(name).is_none() {
-            // SAFETY: called first thing in `main`, before any other thread exists.
-            unsafe { std::env::set_var(name, value) };
-        }
-    }
-}
-
 fn main() -> anyhow::Result<()> {
-    use_wsl_gpu();
     // The EGL target logs an error for a driver probe that is expected to fail.
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("warn,wgpu_hal::gles::egl=off"),
@@ -66,6 +51,7 @@ fn main() -> anyhow::Result<()> {
                 title: Some("Mathplace".into()),
                 ..Default::default()
             }),
+            window_min_size: Some(size(px(400.0), px(250.0))),
             ..Default::default()
         };
         cx.open_window(options, move |window, cx| {

@@ -2,14 +2,17 @@
 
 A desktop math editor written in Rust with [GPUI](https://github.com/zed-industries/gpui). Formulas are typed and edited in their 2D form; evaluation with Wolfram Engine is not wired up yet.
 
-## Run
+## Build from source
+
+There are no prebuilt downloads yet. With a current stable [Rust](https://rustup.rs) toolchain:
 
 ```sh
-cargo run
-cargo test
+cargo run --release
 ```
 
-Developed under WSL, where it asks Mesa for the Windows GPU. Only the Wayland backend is enabled.
+On Linux, building also needs the development packages for xkbcommon (including `libxkbcommon-x11-dev` on Debian and Ubuntu), XCB, fontconfig and FreeType, and running needs a Vulkan or OpenGL driver. Windows and macOS builds are untested.
+
+Run the tests with `cargo test`.
 
 ## Keys
 
