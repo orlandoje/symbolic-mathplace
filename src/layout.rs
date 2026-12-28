@@ -7,6 +7,10 @@ use ttf_parser::{Face, GlyphId, math};
 
 use crate::model::{Caret, Node, Path, Row, closing, function_at};
 
+/// The thinnest a line is drawn, in pixels: at small sizes a hair-thin fraction bar
+/// or root bar would not show at all.
+const MIN_RULE: f32 = 1.0;
+
 pub const FONT: &[u8] = include_bytes!("../assets/fonts/STIXTwoMath-Regular.otf");
 #[derive(Debug, Clone)]
 pub struct Glyph {
@@ -298,7 +302,7 @@ impl<'a> Engine<'a> {
             Node::Frac { num, den } => {
                 let num = child(num, size, 0);
                 let den = child(den, size, 1);
-                let rule = units(c.fraction_rule_thickness());
+                let rule = units(c.fraction_rule_thickness()).max(MIN_RULE);
                 let up = units(c.fraction_numerator_display_style_shift_up()).max(
                     axis + rule / 2.0 + units(c.fraction_num_display_style_gap_min()) + num.descent,
                 );
@@ -343,7 +347,7 @@ impl<'a> Engine<'a> {
             }
             Node::Sqrt { body } => {
                 let body = child(body, size, 0);
-                let rule = units(c.radical_rule_thickness());
+                let rule = units(c.radical_rule_thickness()).max(MIN_RULE);
                 let gap = units(c.radical_display_style_vertical_gap());
                 let target = body.ascent + body.descent + gap + rule;
                 let (sign, _) = self.stretch(self.glyph_id('√'), target, size);
@@ -736,6 +740,29 @@ mod tests {
         let l = engine.layout(&row, SIZE);
         assert!(slot(&l, &[(0, 0)]).baseline > slot(&l, &[(0, 1)]).baseline);
         assert!(slot(&l, &[(0, 1)]).left > slot(&l, &[(0, 0)]).left);
+    }
+
+    #[test]
+    fn lines_stay_visible_at_small_sizes() {
+        let engine = Engine::new(FONT).unwrap();
+        let fraction = vec![Node::Frac {
+            num: vec![Node::Sym('a')],
+            den: vec![Node::Sym('b')],
+        }];
+        let root = vec![Node::Sqrt {
+            body: vec![Node::Sym('x')],
+        }];
+        for row in [fraction, root] {
+            for size in [8.0, 12.0, 14.0, 22.0, SIZE] {
+                let layout = engine.layout(&row, size);
+                assert!(!layout.rules.is_empty());
+                assert!(
+                    layout.rules.iter().all(|r| r.height >= 1.0),
+                    "size {size}: {:?}",
+                    layout.rules
+                );
+            }
+        }
     }
 
     #[test]
