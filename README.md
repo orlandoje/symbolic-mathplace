@@ -4,7 +4,7 @@ A desktop math editor written in Rust with [GPUI](https://github.com/zed-industr
 
 ## Build from source
 
-There are no prebuilt downloads yet. With a current stable [Rust](https://rustup.rs) toolchain:
+Downloads for Windows, macOS (Apple Silicon) and Linux are on the [releases page](https://github.com/orlandoje/symbolic-mathplace/releases); they are not signed, so Windows and macOS warn on first run. To build from source, with a current stable [Rust](https://rustup.rs) toolchain:
 
 ```sh
 cargo run --release
