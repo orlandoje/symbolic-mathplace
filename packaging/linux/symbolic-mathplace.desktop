@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Mathplace
+Comment=A clickable math editor
+Exec=symbolic-mathplace
+Icon=symbolic-mathplace
+Categories=Education;Science;Math;
+Terminal=false
+StartupWMClass=symbolic-mathplace

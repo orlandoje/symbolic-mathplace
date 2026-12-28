@@ -1,5 +1,9 @@
 //! Colors (Catppuccin Mocha) and sizes shared by the app's parts.
 
+/// The interface font: IBM Plex Sans, bundled so the look does not depend on the system.
+pub const UI_FONT: &[u8] = include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf");
+pub const UI_FONT_FAMILY: &str = "IBM Plex Sans";
+
 pub(super) const FONT_SIZE: f32 = 48.0;
 
 // Catppuccin Mocha.
