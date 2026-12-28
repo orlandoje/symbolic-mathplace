@@ -13,7 +13,7 @@ const HEIGHT: f32 = 34.0;
 /// Thickness of the invisible strips that resize the window.
 const EDGE: f32 = 6.0;
 
-pub fn title_bar(title: &'static str) -> Div {
+pub fn title_bar(title: &str) -> Div {
     div()
         .flex()
         .flex_none()
@@ -31,7 +31,7 @@ pub fn title_bar(title: &'static str) -> Div {
                 window.start_window_move();
             }
         })
-        .child(div().pl(px(12.0)).child(title))
+        .child(div().pl(px(12.0)).child(title.to_string()))
         .child(
             div()
                 .flex()

@@ -73,8 +73,11 @@ fn output_is_read_after_any_messages() {
     assert_eq!(read(&ok), Ok(Answer::Formula(syms("2"))));
     let text = "mp:[\"$Failed\",\"CubeRoot[x]\"]";
     assert_eq!(read(text), Ok(Answer::Text("CubeRoot[x]".into())));
-    assert!(read("mp:\"timeout\"").unwrap_err().contains("30 seconds"));
-    assert_eq!(read("\nNot activated.\n"), Err("Not activated.".into()));
+    assert!(read("mp:\"timeout\"").unwrap_err() == Msg::NoAnswerAfter(30));
+    assert_eq!(
+        read("\nNot activated.\n"),
+        Err(Msg::Raw("Not activated.".into()))
+    );
 }
 
 #[test]

@@ -1,5 +1,7 @@
 mod chrome;
+mod commands;
 mod editor;
+mod i18n;
 mod kernel;
 mod layout;
 mod meaning;
@@ -20,6 +22,7 @@ fn main() -> anyhow::Result<()> {
         env_logger::Env::default().default_filter_or("warn,wgpu_hal::gles::egl=off"),
     )
     .init();
+    i18n::set_locale(i18n::Locale::default());
     let engine = Engine::new(FONT)?;
 
     gpui_platform::application().run(move |cx: &mut App| {
@@ -50,10 +53,10 @@ fn main() -> anyhow::Result<()> {
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
-                title: Some("Mathplace".into()),
+                title: Some(i18n::Msg::AppName.text().into()),
                 ..Default::default()
             }),
-            window_min_size: Some(size(px(400.0), px(250.0))),
+            window_min_size: Some(size(px(400.0), px(300.0))),
             ..Default::default()
         };
         cx.open_window(options, move |window, cx| {

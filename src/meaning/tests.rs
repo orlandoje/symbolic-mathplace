@@ -1,6 +1,7 @@
 use super::*;
 use crate::editor::Editor;
 use crate::editor::Key;
+use crate::i18n::Msg;
 
 /// Types a formula; `>` presses the right arrow.
 fn typed(keys: &str) -> Row {
@@ -52,7 +53,7 @@ fn constants_and_reserved_letters() {
 fn relations() {
     assert_eq!(means("x^2>=9"), "Equal[Power[x, 2], 9]");
     assert_eq!(means("x<1"), "Less[x, 1]");
-    assert!(error("a=b=c").message.contains("Only one"));
+    assert!(error("a=b=c").message == Msg::OnlyOneRelation);
 }
 
 #[test]
@@ -65,7 +66,7 @@ fn functions() {
     assert_eq!(means("arctan(1)"), "ArcTan[1]");
     assert_eq!(means("lnx+1"), "Plus[Log[x], 1]");
     assert_eq!(means("log_2>8"), "Log[2, 8]");
-    assert!(error("sin").message.contains("argument"));
+    assert!(error("sin").message == Msg::NeedsArgument("sin".into()));
 }
 
 #[test]
@@ -73,8 +74,8 @@ fn derivatives() {
     assert_eq!(means("d/dx>x^3"), "D[Power[x, 3], {x, 1}]");
     assert_eq!(means("d^2>/dx^2>>x"), "D[x, {x, 2}]");
     assert_eq!(means("d(x+1)>/dx"), "D[Plus[x, 1], {x, 1}]");
-    assert!(error("d^2>/dx>x").message.contains("orders"));
-    assert!(error("d/dx").message.contains("nothing"));
+    assert!(error("d^2>/dx>x").message == Msg::OrdersDoNotMatch);
+    assert!(error("d/dx").message == Msg::NothingToDifferentiate);
 }
 
 #[test]
@@ -96,7 +97,7 @@ fn integrals() {
         expression(&row).unwrap(),
         "Integrate[Power[x, 2], {x, 0, 1}]"
     );
-    assert!(error("intx").message.contains("differential"));
+    assert!(error("intx").message == Msg::NeedsDifferential);
 }
 
 #[test]
@@ -138,12 +139,12 @@ fn sums_products_and_limits() {
 
 #[test]
 fn sums_and_limits_report_what_is_wrong() {
-    assert!(error("sumk>n>k").message.contains("variable"));
-    assert!(error("sum1=k>n>k").message.contains("variable"));
+    assert!(error("sumk>n>k").message == Msg::BadBound('='));
+    assert!(error("sum1=k>n>k").message == Msg::BadBound('='));
     assert_eq!(error("sum>n>k").slot, Some(vec![(0, 0)]));
     assert_eq!(error("sumk=1>>k").slot, Some(vec![(0, 1)]));
     assert_eq!(error("sumk=1>n>").slot, Some(vec![(0, 2)]));
-    assert!(error("limx=0>x").message.contains("variable"));
+    assert!(error("limx=0>x").message == Msg::BadBound('→'));
 }
 
 #[test]

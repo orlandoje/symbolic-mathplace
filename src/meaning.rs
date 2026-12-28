@@ -1,20 +1,21 @@
 //! What a formula means: the tree becomes an explicit Wolfram expression.
 //! Only tokens produced here reach the engine, so typed text is never run as code.
 
+use crate::i18n::Msg;
 use crate::model::{Node, Path, Row, function_at};
 
 #[derive(Debug, PartialEq)]
 pub struct Error {
-    pub message: String,
+    pub message: Msg,
     /// The empty slot the message is about, if any.
     pub slot: Option<Path>,
 }
 
 type Result<T> = std::result::Result<T, Error>;
 
-fn fail<T>(message: impl Into<String>) -> Result<T> {
+fn fail<T>(message: Msg) -> Result<T> {
     Err(Error {
-        message: message.into(),
+        message,
         slot: None,
     })
 }
@@ -37,7 +38,7 @@ pub fn expression(row: &Row) -> Result<String> {
             let right = Parser::new(row, path, at + 1, row.len()).all()?;
             Ok(format!("{head}[{left}, {right}]"))
         }
-        _ => fail("Only one =, < or > is supported"),
+        _ => fail(Msg::OnlyOneRelation),
     }
 }
 
@@ -82,15 +83,15 @@ impl<'a> Parser<'a> {
         if self.pos == self.end {
             let slot = self.path.clone();
             return Err(Error {
-                message: "Something is missing".into(),
+                message: Msg::SomethingMissing,
                 slot: (self.row.is_empty() && !slot.is_empty()).then_some(slot),
             });
         }
         let value = self.sum()?;
         match self.peek() {
             None => Ok(value),
-            Some(Node::Sym(c)) => fail(format!("Unexpected “{c}”")),
-            Some(_) => fail("Unexpected template"),
+            Some(Node::Sym(c)) => fail(Msg::Unexpected(*c)),
+            Some(_) => fail(Msg::UnexpectedTemplate),
         }
     }
 
@@ -164,7 +165,7 @@ impl<'a> Parser<'a> {
         }
         let index = self.pos;
         let Some(node) = self.peek() else {
-            return fail("Something is missing");
+            return fail(Msg::SomethingMissing);
         };
         self.pos += 1;
         match node {
@@ -175,11 +176,11 @@ impl<'a> Parser<'a> {
             Node::Sym('∞') => Ok("Infinity".into()),
             Node::Sym(c) if c.is_ascii_alphabetic() => {
                 if let Some(Node::Sub { .. }) = self.peek() {
-                    return fail("Subscripted variables are not supported yet");
+                    return fail(Msg::SubscriptedVariables);
                 }
                 Ok(variable(*c))
             }
-            Node::Sym(c) => fail(format!("“{c}” is not supported yet")),
+            Node::Sym(c) => fail(Msg::NotSupportedYet(*c)),
             Node::Frac { num, den } => match derivative(num, den)? {
                 Some(d) => self.differentiate(index, d),
                 None => {
@@ -197,8 +198,8 @@ impl<'a> Parser<'a> {
             Node::Integral { .. } => self.integral(index),
             Node::BigOp { op, .. } => self.big_op(index, *op),
             Node::Limit { .. } => self.limit(index),
-            Node::Sup { .. } => fail("A power has no base"),
-            Node::Sub { .. } => fail("A subscript is not supported here"),
+            Node::Sup { .. } => fail(Msg::PowerHasNoBase),
+            Node::Sub { .. } => fail(Msg::SubscriptNotHere),
         }
     }
 
@@ -206,7 +207,7 @@ impl<'a> Parser<'a> {
     fn list(mut self) -> Result<Vec<String>> {
         if self.row.is_empty() {
             return Err(Error {
-                message: "Something is missing".into(),
+                message: Msg::SomethingMissing,
                 slot: Some(self.path),
             });
         }
@@ -215,7 +216,7 @@ impl<'a> Parser<'a> {
             items.push(self.sum()?);
         }
         if self.peek().is_some() {
-            return fail("Unexpected symbol in a list");
+            return fail(Msg::UnexpectedInList);
         }
         Ok(items)
     }
@@ -230,7 +231,7 @@ impl<'a> Parser<'a> {
             self.pos += 1;
         }
         if number.matches('.').count() > 1 || number == "." {
-            return fail(format!("“{number}” is not a number"));
+            return fail(Msg::NotANumber(number));
         }
         Ok(number)
     }
@@ -239,7 +240,7 @@ impl<'a> Parser<'a> {
         let mut base = None;
         if let Some(Node::Sub { .. }) = self.peek() {
             if name != "log" {
-                return fail(format!("{name} cannot have a subscript"));
+                return fail(Msg::CannotHaveSubscript(name.into()));
             }
             base = Some(self.child(self.pos, 0).all()?);
             self.pos += 1;
@@ -269,7 +270,7 @@ impl<'a> Parser<'a> {
                 factors.push(self.factor()?);
             }
             if factors.is_empty() {
-                return fail(format!("{name} needs an argument"));
+                return fail(Msg::NeedsArgument(name.into()));
             }
             join("Times", factors)
         };
@@ -292,7 +293,7 @@ impl<'a> Parser<'a> {
         } else if self.starts_factor() {
             self.term()?
         } else {
-            return fail("The derivative has nothing to differentiate");
+            return fail(Msg::NothingToDifferentiate);
         };
         let variable = variable(d.variable);
         let order = d.order;
@@ -302,22 +303,20 @@ impl<'a> Parser<'a> {
     /// A slot written `k=1` or `x→a`: its variable and the value after `separator`.
     fn bound(&self, index: usize, slot: usize, separator: char) -> Result<(String, String)> {
         let child = self.child(index, slot);
-        let hint =
-            format!("Write this as a variable, “{separator}” and a value, such as k{separator}1");
         if child.row.is_empty() {
             return Err(Error {
-                message: "Something is missing".into(),
+                message: Msg::SomethingMissing,
                 slot: Some(child.path),
             });
         }
         let at = child.row.iter().position(|n| *n == Node::Sym(separator));
         let letter = match (at, child.row.first()) {
             (Some(1), Some(&Node::Sym(c))) if c.is_ascii_alphabetic() && c != 'e' && c != 'i' => c,
-            _ => return fail(hint),
+            _ => return fail(Msg::BadBound(separator)),
         };
         if child.row.len() < 3 {
             return Err(Error {
-                message: "Something is missing".into(),
+                message: Msg::SomethingMissing,
                 slot: Some(child.path),
             });
         }
@@ -341,9 +340,9 @@ impl<'a> Parser<'a> {
 
     fn integral(&mut self, index: usize) -> Result<String> {
         let [lower, upper, body] = self.row[index].slots()[..] else {
-            return fail("Malformed integral");
+            return fail(Msg::MalformedIntegral);
         };
-        let no_differential = || fail("The integral needs its differential, such as dx");
+        let no_differential = || fail(Msg::NeedsDifferential);
         let (integrand, variable) = if let Some((variable, end)) = differential(body) {
             let mut inside = self.child(index, 2);
             inside.end = end;
@@ -425,7 +424,7 @@ fn derivative(num: &Row, den: &Row) -> Result<Option<Derivative>> {
         },
     };
     if above != below {
-        return fail("The orders of the derivative do not match");
+        return fail(Msg::OrdersDoNotMatch);
     }
     Ok(Some(Derivative {
         variable: *variable,

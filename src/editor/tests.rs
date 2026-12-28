@@ -360,3 +360,23 @@ fn an_empty_sum_is_removed_by_backspace() {
     press(&mut editor, "backspace");
     assert_eq!(show(&editor.root), "");
 }
+
+#[test]
+fn clear_empties_the_formula_and_can_be_undone() {
+    let mut editor = typed("a/b+c");
+    editor.clear();
+    assert_eq!(show(&editor.root), "");
+    assert_eq!(editor.caret, Caret::default());
+    editor.undo();
+    assert_eq!(show(&editor.root), "frac(a,b+c)");
+}
+
+#[test]
+fn clearing_an_empty_formula_leaves_no_undo_step() {
+    let mut editor = typed("x");
+    editor.undo();
+    editor.clear();
+    editor.undo();
+    editor.redo();
+    assert_eq!(show(&editor.root), "x");
+}

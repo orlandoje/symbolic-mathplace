@@ -131,7 +131,18 @@ impl Editor {
         self.anchor = (anchor != index).then_some(anchor);
     }
 
-    fn select_all(&mut self) {
+    /// Empties the formula; undo brings it back.
+    pub fn clear(&mut self) {
+        if self.root.is_empty() {
+            return;
+        }
+        self.save();
+        self.root.clear();
+        self.caret = Caret::default();
+        self.anchor = None;
+    }
+
+    pub fn select_all(&mut self) {
         self.caret = Caret {
             path: Vec::new(),
             index: self.root.len(),
