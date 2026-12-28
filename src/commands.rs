@@ -167,6 +167,8 @@ pub fn apply(editor: &mut Editor, action: Action) {
 #[derive(Default)]
 pub struct Palette {
     pub query: String,
+    /// The caret, in characters from the start of the query.
+    pub cursor: usize,
     pub selected: usize,
 }
 
@@ -190,6 +192,52 @@ impl Palette {
         }
     }
 
+    fn chars(&self) -> Vec<char> {
+        self.query.chars().collect()
+    }
+
+    fn length(&self) -> usize {
+        self.query.chars().count()
+    }
+
+    /// Deletes the characters `from..to` and puts the caret at `from`.
+    fn remove(&mut self, from: usize, to: usize) {
+        let mut chars = self.chars();
+        let to = to.min(chars.len());
+        if from < to {
+            chars.drain(from..to);
+            self.query = chars.into_iter().collect();
+            self.selected = 0;
+        }
+        self.cursor = from.min(self.length());
+    }
+
+    /// The start of the word before the caret, skipping spaces first.
+    fn word_before(&self) -> usize {
+        let chars = self.chars();
+        let mut at = self.cursor.min(chars.len());
+        while at > 0 && chars[at - 1].is_whitespace() {
+            at -= 1;
+        }
+        while at > 0 && !chars[at - 1].is_whitespace() {
+            at -= 1;
+        }
+        at
+    }
+
+    /// The end of the word after the caret, skipping spaces first.
+    fn word_after(&self) -> usize {
+        let chars = self.chars();
+        let mut at = self.cursor.min(chars.len());
+        while at < chars.len() && chars[at].is_whitespace() {
+            at += 1;
+        }
+        while at < chars.len() && !chars[at].is_whitespace() {
+            at += 1;
+        }
+        at
+    }
+
     /// `text` is what the key types, if it is not part of a chord.
     pub fn key(&mut self, key: &str, text: Option<&str>) -> Outcome {
         let count = matching(&self.query).len();
@@ -203,18 +251,27 @@ impl Palette {
                     None => Outcome::Stay,
                 };
             }
-            "backspace" => {
-                self.query.pop();
-                self.selected = 0;
-            }
+            "left" => self.cursor = self.cursor.saturating_sub(1),
+            "right" => self.cursor = (self.cursor + 1).min(self.length()),
+            "home" => self.cursor = 0,
+            "end" => self.cursor = self.length(),
+            "ctrl-left" => self.cursor = self.word_before(),
+            "ctrl-right" => self.cursor = self.word_after(),
+            "backspace" => self.remove(self.cursor.saturating_sub(1), self.cursor),
+            "delete" => self.remove(self.cursor, self.cursor + 1),
+            "ctrl-backspace" => self.remove(self.word_before(), self.cursor),
+            "ctrl-delete" => self.remove(self.cursor, self.word_after()),
             _ => {
-                let typed: String = text
+                let typed: Vec<char> = text
                     .unwrap_or_default()
                     .chars()
                     .filter(|c| !c.is_control())
                     .collect();
                 if !typed.is_empty() {
-                    self.query.push_str(&typed);
+                    let mut chars = self.chars();
+                    chars.splice(self.cursor..self.cursor, typed.iter().copied());
+                    self.query = chars.into_iter().collect();
+                    self.cursor += typed.len();
                     self.selected = 0;
                 }
             }
@@ -486,5 +543,89 @@ mod tests {
                 command.id
             );
         }
+    }
+
+    #[test]
+    fn control_backspace_deletes_a_word() {
+        let mut palette = Palette::default();
+        typed_into(&mut palette, "square root");
+        palette.selected = 3;
+        palette.key("ctrl-backspace", None);
+        assert_eq!(palette.query, "square ");
+        assert_eq!(palette.selected, 0);
+        palette.key("ctrl-backspace", None);
+        assert_eq!(palette.query, "");
+        // Nothing to delete is not an error.
+        palette.key("ctrl-backspace", None);
+        assert_eq!(palette.query, "");
+        typed_into(&mut palette, "sum  ");
+        palette.key("ctrl-backspace", None);
+        assert_eq!(palette.query, "");
+    }
+
+    #[test]
+    fn the_caret_moves_by_letter_and_by_word() {
+        let mut palette = Palette::default();
+        typed_into(&mut palette, "square root");
+        assert_eq!(palette.cursor, 11);
+        palette.key("left", None);
+        palette.key("left", None);
+        assert_eq!(palette.cursor, 9);
+        palette.key("ctrl-left", None);
+        assert_eq!(palette.cursor, 7);
+        palette.key("ctrl-left", None);
+        assert_eq!(palette.cursor, 0);
+        palette.key("left", None);
+        assert_eq!(palette.cursor, 0);
+        palette.key("ctrl-right", None);
+        assert_eq!(palette.cursor, 6);
+        palette.key("ctrl-right", None);
+        assert_eq!(palette.cursor, 11);
+        palette.key("right", None);
+        assert_eq!(palette.cursor, 11);
+        palette.key("home", None);
+        assert_eq!(palette.cursor, 0);
+        palette.key("end", None);
+        assert_eq!(palette.cursor, 11);
+    }
+
+    #[test]
+    fn typing_and_deleting_happen_at_the_caret() {
+        let mut palette = Palette::default();
+        typed_into(&mut palette, "sqre");
+        palette.key("left", None);
+        palette.key("left", None);
+        typed_into(&mut palette, "ua");
+        assert_eq!((palette.query.as_str(), palette.cursor), ("square", 4));
+        palette.key("backspace", None);
+        assert_eq!((palette.query.as_str(), palette.cursor), ("squre", 3));
+        palette.key("delete", None);
+        assert_eq!((palette.query.as_str(), palette.cursor), ("sque", 3));
+        palette.key("end", None);
+        palette.key("delete", None);
+        assert_eq!(palette.query, "sque");
+        palette.key("home", None);
+        palette.key("backspace", None);
+        assert_eq!((palette.query.as_str(), palette.cursor), ("sque", 0));
+    }
+
+    #[test]
+    fn control_deletes_whole_words_around_the_caret() {
+        let mut palette = Palette::default();
+        typed_into(&mut palette, "one two three");
+        palette.key("ctrl-left", None);
+        palette.key("ctrl-backspace", None);
+        assert_eq!((palette.query.as_str(), palette.cursor), ("one three", 4));
+        palette.key("ctrl-delete", None);
+        assert_eq!((palette.query.as_str(), palette.cursor), ("one ", 4));
+    }
+
+    #[test]
+    fn text_with_accents_is_edited_by_character() {
+        let mut palette = Palette::default();
+        typed_into(&mut palette, "año");
+        palette.key("left", None);
+        palette.key("backspace", None);
+        assert_eq!((palette.query.as_str(), palette.cursor), ("ao", 1));
     }
 }

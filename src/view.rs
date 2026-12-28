@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui::{
     App, Bounds, Context, Decorations, DispatchPhase, Entity, FocusHandle, FontId, GlyphId,
     KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    ScrollEvent, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
+    ScrollEvent, TextAlign, TextRun, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
 };
 
 use crate::{
@@ -35,6 +35,8 @@ const BLUE: u32 = 0x89b4fa;
 /// Commands shown at once in the palette.
 const PALETTE_ROWS: usize = 5;
 const ROW_HEIGHT: f32 = 36.0;
+/// The box with a full list: the query row, five rows and the padding.
+const PALETTE_HEIGHT: f32 = 240.0;
 const PREVIEW_WIDTH: f32 = 64.0;
 const PREVIEW_SIZE: f32 = 22.0;
 
@@ -95,7 +97,17 @@ impl View {
             // A chord is not text for the query.
             let chord = keystroke.modifiers.control || keystroke.modifiers.alt;
             let text = keystroke.key_char.as_deref().filter(|_| !chord);
-            self.palette_key(&keystroke.key, text, cx);
+            let word = keystroke.modifiers.control
+                && matches!(
+                    keystroke.key.as_str(),
+                    "backspace" | "delete" | "left" | "right"
+                );
+            let key = if word {
+                format!("ctrl-{}", keystroke.key)
+            } else {
+                keystroke.key.clone()
+            };
+            self.palette_key(&key, text, cx);
             true
         } else if keystroke.key == "enter" {
             self.evaluate(cx);
@@ -156,9 +168,15 @@ impl View {
     }
 
     /// The palette box: the query with a caret, then the matching commands.
-    fn palette_panel(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+    fn palette_panel(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
         let palette = self.palette.as_ref()?;
         let font = self.font;
+        let height: f32 = window.viewport_size().height.into();
+        let top = ((height - PALETTE_HEIGHT) / 2.0).max(30.0);
         let found = commands::matching(&palette.query);
         // Few rows at a time, so the box fits the smallest window; the chosen row stays in view.
         let first = (palette.selected + 1).saturating_sub(PALETTE_ROWS);
@@ -204,6 +222,7 @@ impl View {
                                 cx.stop_propagation();
                             }),
                         )
+                        .child(div().flex_1().child(command.name()))
                         .child(
                             canvas(
                                 |_, _, _| (),
@@ -223,36 +242,33 @@ impl View {
                             .h_full()
                             .flex_none(),
                         )
-                        .child(div().flex_1().child(command.name()))
                         .child(div().text_color(rgb(SUBTEXT)).child(command.hint))
                         .into_any_element()
                 })
                 .collect()
         };
-        // The caret sits where the next letter goes: after the query.
-        let caret = || div().w(px(2.0)).h(px(20.0)).flex_none().bg(rgb(ROSEWATER));
-        let query = if palette.query.is_empty() {
-            div().flex().items_center().child(caret()).child(
-                div()
-                    .pl(px(4.0))
-                    .text_color(rgb(SUBTEXT))
-                    .child(Msg::TypeACommand.text()),
-            )
-        } else {
-            div()
-                .flex()
-                .items_center()
-                .child(div().text_color(rgb(TEXT)).child(palette.query.clone()))
-                .child(caret())
-        };
+        let query = palette_query(cx.entity(), palette.query.clone(), palette.cursor);
         Some(
             div()
                 .absolute()
-                .top(px(30.0))
+                .top_0()
                 .left_0()
-                .w_full()
+                .size_full()
+                .occlude()
+                // A click anywhere outside the box closes it.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                        view.palette = None;
+                        cx.notify();
+                    }),
+                )
                 .flex()
                 .justify_center()
+                // Top-aligned, not stretched: the box is as tall as its rows. Its top edge
+                // is where a full list would be centered, so it does not jump while typing.
+                .items_start()
+                .pt(px(top))
                 .child(
                     div()
                         .id("palette")
@@ -403,7 +419,7 @@ impl Render for View {
                             .child(Msg::EnterEvaluates.text()),
                     ),
             )
-            .children(self.palette_panel(cx))
+            .children(self.palette_panel(window, cx))
             .children(resizable.then(chrome::resize_edges).into_iter().flatten())
     }
 }
@@ -474,8 +490,8 @@ fn paint(
             return;
         };
         down.update(cx, |view, cx| {
-            if view.palette.take().is_some() {
-                cx.notify();
+            // The palette closes itself (see its backdrop); the formula waits.
+            if view.palette.is_some() {
                 return;
             }
             view.drag_from = Some(caret.clone());
@@ -523,4 +539,77 @@ fn paint_formula(layout: &Layout, origin: Point<Pixels>, font: FontId, window: &
     for r in &layout.rules {
         window.paint_quad(fill(area(r), rgb(TEXT)));
     }
+}
+
+/// The query with its caret. It is drawn by hand so that a click can be turned
+/// into a position in the text.
+fn palette_query(view: Entity<View>, query: String, cursor: usize) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, cx| {
+            let style = window.text_style();
+            let font_size = style.font_size.to_pixels(window.rem_size());
+            let height = style.line_height_in_pixels(window.rem_size());
+            let shape = |text: &str, color: u32, window: &Window| {
+                let run = TextRun {
+                    len: text.len(),
+                    font: style.font(),
+                    color: rgb(color).into(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                window
+                    .text_system()
+                    .shape_line(text.to_string().into(), font_size, &[run], None)
+            };
+            let origin = point(bounds.left(), bounds.center().y - height / 2.0);
+            let (line, caret_x) = if query.is_empty() {
+                let hint = shape(&Msg::TypeACommand.text(), SUBTEXT, window);
+                // The hint sits after the caret.
+                let origin = origin + point(px(6.0), px(0.0));
+                hint.paint(origin, height, TextAlign::Left, None, window, cx)
+                    .ok();
+                (hint, px(0.0))
+            } else {
+                let line = shape(&query, TEXT, window);
+                line.paint(origin, height, TextAlign::Left, None, window, cx)
+                    .ok();
+                let byte = query
+                    .char_indices()
+                    .nth(cursor)
+                    .map_or(query.len(), |(i, _)| i);
+                let x = line.x_for_index(byte);
+                (line, x)
+            };
+            let bar = Bounds::new(
+                point(bounds.left() + caret_x - px(1.0), origin.y),
+                size(px(2.0), height),
+            );
+            window.paint_quad(fill(bar, rgb(ROSEWATER)));
+
+            if query.is_empty() {
+                return;
+            }
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                if phase != DispatchPhase::Bubble
+                    || event.button != MouseButton::Left
+                    || !bounds.contains(&event.position)
+                {
+                    return;
+                }
+                let byte = line.closest_index_for_x(event.position.x - bounds.left());
+                let chars = query[..byte.min(query.len())].chars().count();
+                view.update(cx, |view, cx| {
+                    if let Some(palette) = view.palette.as_mut() {
+                        palette.cursor = chars;
+                        cx.notify();
+                    }
+                });
+                cx.stop_propagation();
+            });
+        },
+    )
+    .flex_1()
+    .h(px(22.0))
 }
