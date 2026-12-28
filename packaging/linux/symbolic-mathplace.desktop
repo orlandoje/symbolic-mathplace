@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Mathplace
+Name=Symbolic Mathplace
 Comment=A clickable math editor
 Exec=symbolic-mathplace
 Icon=symbolic-mathplace
