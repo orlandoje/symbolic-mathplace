@@ -13,6 +13,7 @@ fn typed(keys: &str) -> Row {
                 text: None,
                 control: false,
                 shift: false,
+                alt: false,
             });
         } else {
             editor.type_char(c);
@@ -152,4 +153,38 @@ fn a_bound_without_a_value_points_at_its_slot() {
     assert_eq!(error("sumk=>n>k").slot, Some(vec![(0, 0)]));
     assert_eq!(error("limx→>x").slot, Some(vec![(0, 0)]));
     assert_eq!(error("prod>n>k").slot, Some(vec![(0, 0)]));
+}
+
+#[test]
+fn matrices_are_lists_of_rows() {
+    assert_eq!(means("mat1>2>3>4"), "List[List[1, 2], List[3, 4]]");
+    assert_eq!(
+        means("mat1>x^2>>a/b>>-1"),
+        "List[List[1, Power[x, 2]], List[Divide[a, b], Times[-1, 1]]]"
+    );
+    // A matrix is a value like any other.
+    assert_eq!(
+        means("2mat1>2>3>4"),
+        "Times[2, List[List[1, 2], List[3, 4]]]"
+    );
+}
+
+#[test]
+fn an_empty_matrix_cell_is_reported_where_it_is() {
+    assert_eq!(error("mat1>2>3").slot, Some(vec![(0, 3)]));
+    assert_eq!(error("mat").slot, Some(vec![(0, 0)]));
+}
+
+#[test]
+fn a_power_of_a_matrix_is_the_matrix_power() {
+    assert_eq!(
+        means("mat1>2>3>4>^2"),
+        "MatrixPower[List[List[1, 2], List[3, 4]], 2]"
+    );
+    assert_eq!(
+        means("mat1>2>3>4>^-1"),
+        "MatrixPower[List[List[1, 2], List[3, 4]], Times[-1, 1]]"
+    );
+    // Other powers are unchanged.
+    assert_eq!(means("x^2"), "Power[x, 2]");
 }

@@ -139,16 +139,19 @@ impl<'a> Parser<'a> {
     }
 
     fn factor(&mut self) -> Result<String> {
+        let is_matrix = matches!(self.peek(), Some(Node::Matrix { .. }));
         let value = self.primary()?;
-        self.postfix(value)
+        self.postfix(value, is_matrix)
     }
 
-    /// Powers and factorials that follow a value.
-    fn postfix(&mut self, mut value: String) -> Result<String> {
+    /// Powers and factorials that follow a value. A power of a matrix is the matrix
+    /// power, not a power of each entry.
+    fn postfix(&mut self, mut value: String, is_matrix: bool) -> Result<String> {
         loop {
             if let Some(Node::Sup { .. }) = self.peek() {
                 let exponent = self.child(self.pos, 0).all()?;
-                value = format!("Power[{value}, {exponent}]");
+                let head = if is_matrix { "MatrixPower" } else { "Power" };
+                value = format!("{head}[{value}, {exponent}]");
                 self.pos += 1;
             } else if self.eat('!') {
                 value = format!("Factorial[{value}]");
@@ -198,6 +201,19 @@ impl<'a> Parser<'a> {
             Node::Integral { .. } => self.integral(index),
             Node::BigOp { op, .. } => self.big_op(index, *op),
             Node::Limit { .. } => self.limit(index),
+            Node::Matrix { cols, cells } => {
+                let rows: Result<Vec<String>> = cells
+                    .chunks(*cols)
+                    .enumerate()
+                    .map(|(r, row)| {
+                        let cells: Result<Vec<String>> = (0..row.len())
+                            .map(|c| self.child(index, r * cols + c).all())
+                            .collect();
+                        Ok(format!("List[{}]", cells?.join(", ")))
+                    })
+                    .collect();
+                Ok(format!("List[{}]", rows?.join(", ")))
+            }
             Node::Sup { .. } => fail(Msg::PowerHasNoBase),
             Node::Sub { .. } => fail(Msg::SubscriptNotHere),
         }

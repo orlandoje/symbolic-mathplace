@@ -10,11 +10,11 @@ use gpui::{
 
 use crate::{
     chrome,
-    commands::{self, Action, Outcome, Palette},
-    editor::{Editor, Key},
-    i18n::Msg,
+    commands::{self, Action, MatrixPicker, Outcome, Palette, PickerOutcome},
+    editor::{Editor, Key, MatrixOp},
+    i18n::{CommandId, Msg},
     kernel::{self, Answer},
-    layout::{Engine, Layout, Rule},
+    layout::{Engine, HANDLE, Handle, Layout, Rule},
     meaning,
     model::Caret,
 };
@@ -38,6 +38,9 @@ const ROW_HEIGHT: f32 = 36.0;
 const TOOLBAR_HEIGHT: f32 = 48.0;
 const BUTTON_HEIGHT: f32 = 36.0;
 const BUTTON_WIDTH: f32 = 44.0;
+const PICKER_CELL: f32 = 22.0;
+/// Eight cells and their gaps, and the padding either side.
+const PICKER_WIDTH: f32 = 8.0 * PICKER_CELL + 7.0 * 3.0 + 24.0 + 2.0;
 /// The box with a full list: the query row, five rows and the padding.
 const PALETTE_HEIGHT: f32 = 240.0;
 const PREVIEW_WIDTH: f32 = 64.0;
@@ -63,6 +66,12 @@ pub struct View {
     evaluation: Evaluation,
     palette: Option<Palette>,
     toolbars: bool,
+    /// The matrix size picker, while the toolbar's Matrix button has it open.
+    matrix_picker: Option<MatrixPicker>,
+    /// Where the Matrix button is, to put the picker under it.
+    matrix_anchor: Bounds<Pixels>,
+    /// The pointer, for the buttons that appear around a matrix.
+    mouse: Option<Point<Pixels>>,
     /// Whether an engine process is at work, even for a formula since changed.
     busy: bool,
     /// Counts changes, so that a late answer to an old formula is dropped.
@@ -80,6 +89,9 @@ impl View {
             evaluation: Evaluation::None,
             palette: None,
             toolbars: true,
+            matrix_picker: None,
+            matrix_anchor: Bounds::default(),
+            mouse: None,
             busy: false,
             version: 0,
         }
@@ -96,7 +108,11 @@ impl View {
         }
         let opens = keystroke.key == "f1" || (keystroke.modifiers.control && keystroke.key == "p");
         let handled = if opens {
+            self.matrix_picker = None;
             self.palette = self.palette.is_none().then(Palette::default);
+            true
+        } else if self.matrix_picker.is_some() {
+            self.picker_key(&keystroke.key, cx);
             true
         } else if self.palette.is_some() {
             // A chord is not text for the query.
@@ -124,6 +140,7 @@ impl View {
                     text: keystroke.key_char.as_deref(),
                     control: keystroke.modifiers.control,
                     shift: keystroke.modifiers.shift,
+                    alt: keystroke.modifiers.alt,
                 })
             })
         };
@@ -133,6 +150,26 @@ impl View {
             cx.stop_propagation();
             cx.notify();
         }
+    }
+
+    fn picker_key(&mut self, key: &str, cx: &mut Context<Self>) {
+        let Some(picker) = self.matrix_picker.as_mut() else {
+            return;
+        };
+        match picker.key(key) {
+            PickerOutcome::Stay => {}
+            PickerOutcome::Close => self.matrix_picker = None,
+            PickerOutcome::Insert { rows, cols } => self.insert_matrix(rows, cols, cx),
+        }
+    }
+
+    fn insert_matrix(&mut self, rows: usize, cols: usize, cx: &mut Context<Self>) {
+        self.matrix_picker = None;
+        self.edit(|editor| {
+            editor.insert_matrix(rows, cols);
+            true
+        });
+        cx.notify();
     }
 
     /// Changes the formula; a result belongs to the formula it was computed from.
@@ -189,7 +226,8 @@ impl View {
                         BUTTON_HEIGHT - 12.0,
                     ))
                 });
-                let action = command.action;
+                let action = command.button_action();
+                let is_matrix = command.id == CommandId::Matrix;
                 let tip = Msg::Tooltip {
                     name: command.name(),
                     hint: command.hint.into(),
@@ -218,6 +256,22 @@ impl View {
                             cx.notify();
                         }),
                     );
+                // The matrix size picker opens under its button, so the button says where it is.
+                let button = if is_matrix {
+                    let view = cx.entity();
+                    button.relative().child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, _, cx| {
+                                view.update(cx, |view, _| view.matrix_anchor = bounds);
+                            },
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+                } else {
+                    button
+                };
                 bar = bar.child(match preview {
                     // Templates and symbols show what they make.
                     Some(_) => button
@@ -229,6 +283,92 @@ impl View {
             }
         }
         Some(bar)
+    }
+
+    /// The size picker: a grid of squares under the Matrix button; the squares from the
+    /// corner to the pointer are lit, and a click inserts a matrix that size.
+    fn matrix_picker_panel(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let picker = self.matrix_picker?;
+        let anchor = self.matrix_anchor;
+        let max = MatrixPicker::MAX;
+        let cells: Vec<_> = (0..max)
+            .map(|r| {
+                div().flex().gap(px(3.0)).children((0..max).map(|c| {
+                    let lit = r < picker.rows && c < picker.cols;
+                    div()
+                        .id(("matrix-cell", r * max + c))
+                        .size(px(PICKER_CELL))
+                        .rounded(px(3.0))
+                        .border_1()
+                        .border_color(rgb(if lit { BLUE } else { SURFACE2 }))
+                        .bg(rgb(if lit { BLUE } else { SURFACE0 }))
+                        .cursor_pointer()
+                        .on_mouse_move(cx.listener(move |view, _: &MouseMoveEvent, _, cx| {
+                            if let Some(picker) = view.matrix_picker.as_mut() {
+                                let before = *picker;
+                                picker.hover(r, c);
+                                if *picker != before {
+                                    cx.notify();
+                                }
+                            }
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                                view.insert_matrix(r + 1, c + 1, cx);
+                                cx.stop_propagation();
+                            }),
+                        )
+                }))
+            })
+            .collect();
+        Some(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .occlude()
+                // A click anywhere outside the picker closes it.
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|view, _: &MouseDownEvent, _, cx| {
+                        view.matrix_picker = None;
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(anchor.left())
+                        .top(anchor.bottom() + px(4.0))
+                        .occlude()
+                        .w(px(PICKER_WIDTH))
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .p(px(12.0))
+                        .bg(rgb(MANTLE))
+                        .border_1()
+                        .border_color(rgb(BLUE))
+                        .rounded(px(8.0))
+                        .text_color(rgb(TEXT))
+                        .child(
+                            Msg::MatrixSize {
+                                rows: picker.rows,
+                                cols: picker.cols,
+                            }
+                            .text(),
+                        )
+                        .child(div().flex().flex_col().gap(px(3.0)).children(cells))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(rgb(SUBTEXT))
+                                .child(Msg::MatrixPickerHint.text()),
+                        ),
+                ),
+        )
     }
 
     /// A click on a palette row.
@@ -368,6 +508,10 @@ impl View {
     fn run(&mut self, action: Action, cx: &mut Context<Self>) {
         if action == Action::Evaluate {
             self.evaluate(cx);
+        } else if action == Action::PickMatrix {
+            self.palette = None;
+            self.matrix_picker = Some(MatrixPicker::default());
+            cx.notify();
         } else if action == Action::ToggleToolbars {
             self.toolbars = !self.toolbars;
             cx.notify();
@@ -481,6 +625,7 @@ impl Render for View {
                             .child(Msg::EnterEvaluates.text()),
                     ),
             )
+            .children(self.matrix_picker_panel(cx))
             .children(self.palette_panel(window, cx))
             .children(resizable.then(chrome::resize_edges).into_iter().flatten())
     }
@@ -501,6 +646,8 @@ fn paint(
         .selection()
         .and_then(|range| layout.selection_box(&editor.caret.path, range));
     let caret = layout.caret_line(&editor.caret);
+    let caret_matrix = editor.matrix_at_caret().map(|(at, _, _)| at);
+    let mouse = state.mouse;
     // The formula and its result are centered together.
     let below = result.as_ref().map_or(0.0, |r| GAP + r.ascent + r.descent);
     let height = layout.ascent + layout.descent + below;
@@ -530,11 +677,20 @@ fn paint(
         );
         paint_formula(&result, below, font, window);
     }
+    let pointer = mouse.map(|m| {
+        let local = m - origin;
+        (f32::from(local.x), f32::from(local.y))
+    });
+    for (_, handle) in layout.active_handles(caret_matrix.as_ref(), pointer) {
+        paint_handle(&handle, origin, window);
+    }
     if let Some((x, top, bottom)) = caret {
         let line = Bounds::new(at(x - 1.0, top), size(px(2.0), px(bottom - top)));
         window.paint_quad(fill(line, rgb(ROSEWATER)));
     }
 
+    let handle_layout = layout.clone();
+    let handle_layout_for_move = layout.clone();
     let hit = move |position: Point<Pixels>| {
         let local = position - origin;
         layout.hit(local.x.into(), local.y.into())
@@ -546,6 +702,25 @@ fn paint(
             || event.button != MouseButton::Left
             || !bounds.contains(&event.position)
         {
+            return;
+        }
+        // The row and column buttons beside a matrix come first.
+        let local = event.position - origin;
+        let (x, y) = (f32::from(local.x), f32::from(local.y));
+        let caret_matrix = down.read(cx).editor.matrix_at_caret().map(|(at, _, _)| at);
+        let pressed = handle_layout
+            .active_handles(caret_matrix.as_ref(), Some((x, y)))
+            .into_iter()
+            .find(|(_, h)| x >= h.x && x <= h.x + h.size && y >= h.y && y <= h.y + h.size);
+        if let Some((at, handle)) = pressed {
+            down.update(cx, |view, cx| {
+                if view.palette.is_none() && view.matrix_picker.is_none() {
+                    view.edit(|editor| editor.matrix_op(&at, handle.op));
+                    view.drag_from = None;
+                    cx.notify();
+                }
+            });
+            cx.stop_propagation();
             return;
         }
         let Some(caret) = hit_down(event.position) else {
@@ -562,8 +737,33 @@ fn paint(
         });
     });
     let moved = view.clone();
+    let moved_layout = handle_layout_for_move;
+    let has_matrices = !moved_layout.matrices.is_empty();
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-        if phase != DispatchPhase::Bubble || event.pressed_button != Some(MouseButton::Left) {
+        if phase != DispatchPhase::Bubble {
+            return;
+        }
+        // The buttons around a matrix follow the pointer.
+        moved.update(cx, |view, cx| {
+            let near = |p: Option<Point<Pixels>>| {
+                moved_layout
+                    .matrices
+                    .iter()
+                    .map(|m| {
+                        p.is_some_and(|p| {
+                            let local = p - origin;
+                            m.is_near(f32::from(local.x), f32::from(local.y))
+                        })
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let changed = has_matrices && near(view.mouse) != near(Some(event.position));
+            view.mouse = Some(event.position);
+            if changed {
+                cx.notify();
+            }
+        });
+        if event.pressed_button != Some(MouseButton::Left) {
             return;
         }
         let Some(to) = hit(event.position) else {
@@ -582,6 +782,26 @@ fn paint(
             up.update(cx, |view, _| view.drag_from = None);
         }
     });
+}
+
+/// A row or column button: a rounded square with a plus (add) or a minus (remove).
+fn paint_handle(handle: &Handle, origin: Point<Pixels>, window: &mut Window) {
+    let at = |x: f32, y: f32| origin + point(px(x), px(y));
+    let square = Bounds::new(
+        at(handle.x, handle.y),
+        size(px(handle.size), px(handle.size)),
+    );
+    window.paint_quad(fill(square, rgb(SURFACE2)).corner_radii(px(4.0)));
+    let adds = matches!(handle.op, MatrixOp::AddRow(_) | MatrixOp::AddColumn(_));
+    let (center_x, center_y) = (handle.x + handle.size / 2.0, handle.y + handle.size / 2.0);
+    let arm = HANDLE * 0.28;
+    let bar = |x: f32, y: f32, w: f32, h: f32, window: &mut Window| {
+        window.paint_quad(fill(Bounds::new(at(x, y), size(px(w), px(h))), rgb(TEXT)));
+    };
+    bar(center_x - arm, center_y - 1.0, 2.0 * arm, 2.0, window);
+    if adds {
+        bar(center_x - 1.0, center_y - arm, 2.0, 2.0 * arm, window);
+    }
 }
 
 /// Paints the placeholders, glyphs and rules of a layout at its baseline origin.

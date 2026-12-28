@@ -39,6 +39,11 @@ pub enum Node {
         sub: Row,
         body: Row,
     },
+    /// A grid of cells, row by row; a row holds `cols` cells.
+    Matrix {
+        cols: usize,
+        cells: Vec<Row>,
+    },
 }
 
 pub type Row = Vec<Node>;
@@ -53,6 +58,14 @@ pub struct Caret {
 }
 
 impl Node {
+    /// An empty matrix of `rows` by `cols` cells.
+    pub fn matrix(rows: usize, cols: usize) -> Node {
+        Node::Matrix {
+            cols,
+            cells: vec![Row::new(); rows * cols],
+        }
+    }
+
     pub fn slots(&self) -> Vec<&Row> {
         match self {
             Node::Sym(_) => vec![],
@@ -67,6 +80,7 @@ impl Node {
                 vec![lower, upper, body]
             }
             Node::Limit { sub, body } => vec![sub, body],
+            Node::Matrix { cells, .. } => cells.iter().collect(),
         }
     }
 
@@ -82,7 +96,8 @@ impl Node {
             (Node::Integral { body, .. } | Node::BigOp { body, .. }, 2) => body,
             (Node::Limit { sub, .. }, 0) => sub,
             (Node::Limit { body, .. }, 1) => body,
-            (node, slot) => unreachable!("no slot {slot} in {node:?}"),
+            (Node::Matrix { cells, .. }, slot) if slot < cells.len() => &mut cells[slot],
+            _ => unreachable!("slot {slot} is out of range"),
         }
     }
 }

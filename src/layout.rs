@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use ttf_parser::{Face, GlyphId, math};
 
+use crate::editor::{MatrixAt, MatrixOp};
 use crate::model::{Caret, Node, Path, Row, closing, function_at};
 
 /// The thinnest a line is drawn, in pixels: at small sizes a hair-thin fraction bar
@@ -52,6 +53,84 @@ pub struct Layout {
     pub slots: Vec<Slot>,
     /// Boxes marking empty slots.
     pub placeholders: Vec<Rule>,
+    /// Where each matrix is, for its row and column buttons.
+    pub matrices: Vec<MatrixBox>,
+}
+
+/// A matrix's place in the layout: the row that holds it, its index there, and its box.
+#[derive(Debug, Clone)]
+pub struct MatrixBox {
+    pub at: MatrixAt,
+    pub rows: usize,
+    pub cols: usize,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// A row or column button beside a matrix.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Handle {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    pub op: MatrixOp,
+}
+
+/// Side of a handle, and the gap between handles and to the matrix.
+pub const HANDLE: f32 = 18.0;
+const HANDLE_GAP: f32 = 4.0;
+
+impl MatrixBox {
+    /// The four buttons: add and remove a column to the right (stacked), add and remove
+    /// a row below (side by side). A removal that would empty the matrix is left out.
+    pub fn handles(&self) -> Vec<Handle> {
+        let right = self.x + self.width + HANDLE_GAP;
+        let middle = self.y + self.height / 2.0;
+        let below = self.y + self.height + HANDLE_GAP;
+        let center = self.x + self.width / 2.0;
+        let mut handles = vec![
+            Handle {
+                x: right,
+                y: middle + HANDLE_GAP / 2.0,
+                size: HANDLE,
+                op: MatrixOp::AddColumn(self.cols),
+            },
+            Handle {
+                x: center + HANDLE_GAP / 2.0,
+                y: below,
+                size: HANDLE,
+                op: MatrixOp::AddRow(self.rows),
+            },
+        ];
+        if self.cols > 1 {
+            handles.push(Handle {
+                x: right,
+                y: middle - HANDLE - HANDLE_GAP / 2.0,
+                size: HANDLE,
+                op: MatrixOp::RemoveColumn(self.cols - 1),
+            });
+        }
+        if self.rows > 1 {
+            handles.push(Handle {
+                x: center - HANDLE - HANDLE_GAP / 2.0,
+                y: below,
+                size: HANDLE,
+                op: MatrixOp::RemoveRow(self.rows - 1),
+            });
+        }
+        handles
+    }
+
+    /// Whether `(x, y)` is near enough to the matrix, handles included, to show them.
+    pub fn is_near(&self, x: f32, y: f32) -> bool {
+        let margin = HANDLE + 2.0 * HANDLE_GAP;
+        x >= self.x - HANDLE_GAP
+            && x <= self.x + self.width + margin
+            && y >= self.y - HANDLE_GAP
+            && y <= self.y + self.height + margin
+    }
 }
 impl Layout {
     /// Appends `child` with its origin at (dx, dy), as child `slot` of node `node`.
@@ -75,6 +154,12 @@ impl Layout {
                 r.y += dy;
                 r
             }));
+        self.matrices
+            .extend(child.matrices.into_iter().map(|mut m| {
+                m.x += dx;
+                m.y += dy;
+                m
+            }));
         self.slots.extend(child.slots.into_iter().map(|mut s| {
             s.baseline += dy;
             s.left += dx;
@@ -82,6 +167,20 @@ impl Layout {
             s.stops.iter_mut().for_each(|x| *x += dx);
             s
         }));
+    }
+
+    /// The buttons to show now: those of the matrix the caret is in, and of any matrix the
+    /// pointer (in layout coordinates) is near.
+    pub fn active_handles(
+        &self,
+        caret: Option<&MatrixAt>,
+        pointer: Option<(f32, f32)>,
+    ) -> Vec<(MatrixAt, Handle)> {
+        self.matrices
+            .iter()
+            .filter(|m| caret == Some(&m.at) || pointer.is_some_and(|(x, y)| m.is_near(x, y)))
+            .flat_map(|m| m.handles().into_iter().map(|h| (m.at.clone(), h)))
+            .collect()
     }
 
     /// Finds the caret position for a click: the smallest slot under the point
@@ -371,25 +470,60 @@ impl<'a> Engine<'a> {
             }
             Node::Fence { open, body } => {
                 let body = child(body, size, 0);
-                let target = 1.9 * (body.ascent - axis).max(body.descent + axis);
-                let fence = |ch: char| {
-                    let base = self.glyph_id(ch);
-                    let plain = self.glyph(base, size);
-                    if target <= plain.ascent + plain.descent {
-                        return (plain, 0.0);
+                self.fenced(*open, body, size, axis)
+            }
+            Node::Matrix { cols, cells } => {
+                let layouts: Vec<Layout> = cells
+                    .iter()
+                    .enumerate()
+                    .map(|(i, cell)| child(cell, size, i))
+                    .collect();
+                let rows = cells.len() / cols;
+                let column_gap = size;
+                let row_gap = size * 0.4;
+                let widths: Vec<f32> = (0..*cols)
+                    .map(|c| {
+                        (0..rows)
+                            .map(|r| layouts[r * cols + c].width)
+                            .fold(0.0, f32::max)
+                    })
+                    .collect();
+                let heights: Vec<(f32, f32)> = (0..rows)
+                    .map(|r| {
+                        (0..*cols).fold((0.0f32, 0.0f32), |(a, d), c| {
+                            let cell = &layouts[r * cols + c];
+                            (a.max(cell.ascent), d.max(cell.descent))
+                        })
+                    })
+                    .collect();
+                let total: f32 =
+                    heights.iter().map(|(a, d)| a + d).sum::<f32>() + row_gap * (rows - 1) as f32;
+                // The grid is centered on the math axis, like a fraction.
+                let mut y = -(axis + total / 2.0);
+                let mut grid = Layout::default();
+                let mut layouts = layouts.into_iter();
+                for (ascent, descent) in &heights {
+                    let baseline = y + ascent;
+                    let mut x = 0.0;
+                    for column in &widths {
+                        let cell = layouts.next().expect("a cell per slot");
+                        let cell_x = x + (column - cell.width) / 2.0;
+                        grid.place(cell, cell_x, baseline);
+                        x += column + column_gap;
                     }
-                    let (sign, _) = self.stretch(base, target, size);
-                    let shift = (sign.ascent - sign.descent) / 2.0 - axis;
-                    (sign, shift)
-                };
-                let (left, left_dy) = fence(*open);
-                let (right, right_dy) = fence(closing(*open));
-                let body_x = left.width;
-                let right_x = body_x + body.width;
-                let mut out = Layout::default();
-                out.place(left, 0.0, left_dy);
-                out.place(body, body_x, 0.0);
-                out.place(right, right_x, right_dy);
+                    grid.width = x - column_gap;
+                    y += ascent + descent + row_gap;
+                }
+                let mut out = self.fenced('(', grid, size, axis);
+                out.matrices.push(MatrixBox {
+                    at: (path.clone(), index),
+                    rows,
+                    cols: *cols,
+                    x: 0.0,
+                    y: -out.ascent,
+                    width: out.width,
+                    height: out.ascent + out.descent,
+                });
                 out
             }
             Node::BigOp {
@@ -466,6 +600,30 @@ impl<'a> Engine<'a> {
             }
         }
     }
+    /// `body` between a pair of brackets stretched to its height.
+    fn fenced(&self, open: char, body: Layout, size: f32, axis: f32) -> Layout {
+        let target = 1.9 * (body.ascent - axis).max(body.descent + axis);
+        let fence = |ch: char| {
+            let base = self.glyph_id(ch);
+            let plain = self.glyph(base, size);
+            if target <= plain.ascent + plain.descent {
+                return (plain, 0.0);
+            }
+            let (sign, _) = self.stretch(base, target, size);
+            let shift = (sign.ascent - sign.descent) / 2.0 - axis;
+            (sign, shift)
+        };
+        let (left, left_dy) = fence(open);
+        let (right, right_dy) = fence(closing(open));
+        let body_x = left.width;
+        let right_x = body_x + body.width;
+        let mut out = Layout::default();
+        out.place(left, 0.0, left_dy);
+        out.place(body, body_x, 0.0);
+        out.place(right, right_x, right_dy);
+        out
+    }
+
     /// A vertically stretched version of `base` at least `target` pixels tall,
     /// and its italic correction.
     fn stretch(&self, base: GlyphId, target: f32, size: f32) -> (Layout, f32) {
@@ -815,5 +973,182 @@ mod name_tests {
         assert_ne!(ids(&layout("sn"))[0], upright('s'));
         let name = layout("sin").width;
         assert!(layout("sinx").width - name > layout("x").width + 1.0);
+    }
+}
+
+#[cfg(test)]
+mod matrix_tests {
+    use super::*;
+
+    const SIZE: f32 = 48.0;
+
+    fn syms(s: &str) -> Row {
+        s.chars().map(Node::Sym).collect()
+    }
+
+    fn matrix(rows: usize, cols: usize, cell: &str) -> Row {
+        vec![Node::Matrix {
+            cols,
+            cells: vec![syms(cell); rows * cols],
+        }]
+    }
+
+    fn slot<'a>(l: &'a Layout, path: &[(usize, usize)]) -> &'a Slot {
+        l.slots.iter().find(|s| s.path == path).unwrap()
+    }
+
+    #[test]
+    fn cells_form_aligned_rows_and_columns() {
+        let engine = Engine::new(FONT).unwrap();
+        let l = engine.layout(&matrix(2, 3, "x"), SIZE);
+        let at = |i| slot(&l, &[(0, i)]);
+        // Same row: same baseline, left to right.
+        assert_eq!(at(0).baseline, at(1).baseline);
+        assert!(at(0).left < at(1).left && at(1).left < at(2).left);
+        // Same column: same left edge, top to bottom.
+        assert_eq!(at(0).left, at(3).left);
+        assert!(at(0).baseline < at(3).baseline);
+    }
+
+    #[test]
+    fn a_column_is_as_wide_as_its_widest_cell_and_cells_are_centered() {
+        let engine = Engine::new(FONT).unwrap();
+        let row = vec![Node::Matrix {
+            cols: 1,
+            cells: vec![syms("xxxx"), syms("x")],
+        }];
+        let l = engine.layout(&row, SIZE);
+        let (wide, narrow) = (slot(&l, &[(0, 0)]), slot(&l, &[(0, 1)]));
+        let center = |s: &Slot| (s.left + s.right) / 2.0;
+        assert!((center(wide) - center(narrow)).abs() < 0.5);
+    }
+
+    #[test]
+    fn the_grid_sits_on_the_math_axis_inside_stretched_brackets() {
+        let engine = Engine::new(FONT).unwrap();
+        let l = engine.layout(&matrix(3, 2, "x"), SIZE);
+        let first = slot(&l, &[(0, 0)]);
+        let last = slot(&l, &[(0, 4)]);
+        // Roughly centered on the baseline's axis: not all above or all below.
+        assert!(first.baseline < 0.0 && last.baseline > -SIZE * 0.5);
+        // The brackets reach past the first and last rows.
+        assert!(l.ascent >= first.baseline.abs() && l.descent >= last.baseline - SIZE * 0.1);
+        let plain = engine.layout(&syms("x"), SIZE);
+        assert!(l.ascent + l.descent > 2.0 * (plain.ascent + plain.descent));
+    }
+
+    #[test]
+    fn a_matrix_reports_its_box_and_shape() {
+        let engine = Engine::new(FONT).unwrap();
+        let mut row = syms("a");
+        row.extend(matrix(2, 3, "x"));
+        let l = engine.layout(&row, SIZE);
+        assert_eq!(l.matrices.len(), 1);
+        let m = &l.matrices[0];
+        assert_eq!((m.rows, m.cols, m.at.1), (2, 3, 1));
+        // It starts after the `a` and covers the cells.
+        assert!(m.x > 0.0);
+        let cell = slot(&l, &[(1, 5)]);
+        assert!(cell.right <= m.x + m.width && cell.left >= m.x);
+        assert!(m.y < cell.baseline - cell.ascent + 1.0);
+    }
+
+    #[test]
+    fn a_nested_matrix_is_found_where_it_is() {
+        let engine = Engine::new(FONT).unwrap();
+        let inner = matrix(1, 1, "x");
+        let outer = vec![Node::Matrix {
+            cols: 1,
+            cells: vec![inner],
+        }];
+        let l = engine.layout(&outer, SIZE);
+        assert_eq!(l.matrices.len(), 2);
+        let paths: Vec<_> = l.matrices.iter().map(|m| m.at.0.clone()).collect();
+        assert!(paths.contains(&vec![]) && paths.contains(&vec![(0, 0)]));
+    }
+
+    #[test]
+    fn handles_add_at_the_end_and_remove_only_when_something_stays() {
+        let engine = Engine::new(FONT).unwrap();
+        let ops = |rows, cols| {
+            let l = engine.layout(&matrix(rows, cols, "x"), SIZE);
+            l.matrices[0]
+                .handles()
+                .iter()
+                .map(|h| h.op)
+                .collect::<Vec<_>>()
+        };
+        let one = ops(1, 1);
+        assert_eq!(one, [MatrixOp::AddColumn(1), MatrixOp::AddRow(1)]);
+        let big = ops(2, 3);
+        assert!(big.contains(&MatrixOp::AddColumn(3)) && big.contains(&MatrixOp::AddRow(2)));
+        assert!(big.contains(&MatrixOp::RemoveColumn(2)) && big.contains(&MatrixOp::RemoveRow(1)));
+    }
+
+    #[test]
+    fn handles_sit_outside_the_matrix_and_do_not_overlap() {
+        let engine = Engine::new(FONT).unwrap();
+        let l = engine.layout(&matrix(2, 2, "x"), SIZE);
+        let m = &l.matrices[0];
+        let handles = m.handles();
+        for h in &handles {
+            let inside = h.x < m.x + m.width
+                && h.x + h.size > m.x
+                && h.y < m.y + m.height
+                && h.y + h.size > m.y;
+            assert!(!inside, "{h:?} overlaps the matrix");
+        }
+        for (i, a) in handles.iter().enumerate() {
+            for b in &handles[i + 1..] {
+                let overlap = a.x < b.x + b.size
+                    && b.x < a.x + a.size
+                    && a.y < b.y + b.size
+                    && b.y < a.y + a.size;
+                assert!(!overlap, "{a:?} overlaps {b:?}");
+            }
+        }
+        // The handles count as near the matrix; far away does not.
+        assert!(
+            handles
+                .iter()
+                .all(|h| m.is_near(h.x + h.size / 2.0, h.y + h.size / 2.0))
+        );
+        assert!(!m.is_near(m.x + m.width + 200.0, m.y));
+    }
+
+    #[test]
+    fn handles_show_for_the_caret_matrix_or_the_one_under_the_pointer() {
+        let engine = Engine::new(FONT).unwrap();
+        let mut row = matrix(2, 2, "x");
+        row.extend(matrix(2, 2, "y"));
+        let l = engine.layout(&row, SIZE);
+        let (first, second) = (&l.matrices[0], &l.matrices[1]);
+        // Nothing near, nothing shown.
+        assert!(l.active_handles(None, None).is_empty());
+        assert!(l.active_handles(None, Some((-500.0, -500.0))).is_empty());
+        // The caret's matrix shows its handles wherever the pointer is.
+        let shown = l.active_handles(Some(&first.at), None);
+        assert!(shown.iter().all(|(at, _)| *at == first.at) && shown.len() == 4);
+        // The pointer over the second matrix shows the second's.
+        let over = (
+            second.x + second.width / 2.0,
+            second.y + second.height / 2.0,
+        );
+        let shown = l.active_handles(None, Some(over));
+        assert!(shown.iter().all(|(at, _)| *at == second.at) && !shown.is_empty());
+    }
+
+    #[test]
+    fn clicking_a_cell_puts_the_caret_in_it() {
+        let engine = Engine::new(FONT).unwrap();
+        let l = engine.layout(&matrix(2, 2, "x"), SIZE);
+        let cell = slot(&l, &[(0, 3)]);
+        let caret = l
+            .hit(
+                (cell.left + cell.right) / 2.0,
+                cell.baseline - cell.ascent / 2.0,
+            )
+            .unwrap();
+        assert_eq!(caret.path, vec![(0, 3)]);
     }
 }
