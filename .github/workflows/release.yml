@@ -1,18 +1,10 @@
 name: release
 
-# A tag like v0.0.0 builds the apps and publishes them as a release.
-# A pull request that touches the packaging builds them too, without publishing; so can a
-# manual run ("Run workflow").
+# A tag like v0.1.0 builds the apps and publishes them as a release. Run by hand
+# ("Run workflow") to build them without publishing. Nothing else starts it.
 on:
   push:
     tags: ["v*"]
-  pull_request:
-    paths:
-      - ".github/workflows/release.yml"
-      - "packaging/**"
-      - "build.rs"
-      - "Cargo.toml"
-      - "Cargo.lock"
   workflow_dispatch:
 
 permissions:
