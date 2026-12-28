@@ -32,4 +32,7 @@ Letters are single-letter variables written side by side to multiply; `e`, `i` a
 
 The app runs `wolframscript`; set `WOLFRAM_SCRIPT` if it is not on the `PATH`.
 
-The math font is [STIX Two Math](https://github.com/stipub/stixfonts), under the SIL Open Font License (`assets/fonts/OFL.txt`).
+The math font is [STIX Two Math](https://github.com/stipub/stixfonts), under the SIL Open Font License (`assets/fonts/OFL.txt`). The interface font is [IBM Plex Sans](https://github.com/IBM/plex), also under the SIL Open Font License (`assets/fonts/IBMPlexSans-OFL.txt`).
+
+## Desktop icon
+The window sets its own icon on X11. On Wayland (and WSLg) the desktop finds it through a launcher entry: copy `packaging/linux/symbolic-mathplace.desktop` to `~/.local/share/applications/` (with `Exec=` set to the full path of the binary) and `assets/icon/symbolic-mathplace.png` to `~/.local/share/icons/hicolor/256x256/apps/`.

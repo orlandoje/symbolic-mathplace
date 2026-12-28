@@ -11,6 +11,8 @@ mod picker;
 mod theme;
 mod toolbar;
 
+pub use theme::{UI_FONT, UI_FONT_FAMILY};
+
 use std::rc::Rc;
 
 use gpui::{
@@ -110,6 +112,7 @@ impl Render for View {
             .flex()
             .flex_col()
             .bg(rgb(BASE))
+            .font_family(UI_FONT_FAMILY)
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
             .children(framed.then(|| chrome::title_bar(&Msg::AppName.text())))
