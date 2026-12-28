@@ -1,4 +1,4 @@
-mod chrome;
+mod app;
 mod commands;
 mod editor;
 mod i18n;
@@ -6,13 +6,12 @@ mod kernel;
 mod layout;
 mod meaning;
 mod model;
-mod view;
 
 use std::borrow::Cow;
 
+use app::View;
 use gpui::{App, Bounds, TitlebarOptions, WindowBounds, WindowOptions, font, prelude::*, px, size};
 use layout::{Engine, FONT};
-use view::View;
 
 const FONT_FAMILY: &str = "STIX Two Math";
 

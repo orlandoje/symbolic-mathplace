@@ -1,123 +1,13 @@
-//! Runs an expression in Wolfram Engine and reads the answer back as a formula.
-
-use std::{
-    io::Read,
-    process::{Command, Stdio},
-    thread,
-    time::{Duration, Instant},
-};
+//! Reading what the engine printed back into a formula.
 
 use serde_json::Value;
 
+use super::{Answer, LIMIT, MARKER};
 use crate::i18n::Msg;
 use crate::model::{Node, Row, closing};
 
-#[derive(Debug, PartialEq)]
-pub enum Answer {
-    Formula(Row),
-    /// An answer whose notation cannot be drawn yet, as Wolfram text.
-    Text(String),
-}
-
-/// Seconds the engine may spend on one expression.
-const LIMIT: u64 = 30;
-/// What the whole process may take, including starting the engine.
-const DEADLINE: Duration = Duration::from_secs(LIMIT + 30);
-const MARKER: &str = "mp:";
-
-/// The program around an expression. Strings travel as code points because
-/// `wolframscript` garbles other than ASCII output.
-fn program(expression: &str) -> String {
-    const TEMPLATE: &str = r#"
-enc[s_String] := ToCharacterCode[s];
-enc[(FormBox | TagBox | StyleBox | InterpretationBox)[b_, ___]] := enc[b];
-enc[RowBox[l_List]] := {"row", enc /@ l};
-enc[FractionBox[a_, b_, ___]] := {"frac", enc[a], enc[b]};
-enc[SuperscriptBox[a_, b_, ___]] := {"sup", enc[a], enc[b]};
-enc[SubscriptBox[a_, b_, ___]] := {"sub", enc[a], enc[b]};
-enc[SubsuperscriptBox[a_, b_, c_, ___]] := {"subsup", enc[a], enc[b], enc[c]};
-enc[SqrtBox[a_, ___]] := {"sqrt", enc[a]};
-enc[GridBox[rows_List, ___]] := {"grid", Map[enc, rows, {2}]};
-enc[_] := Throw["failed", "enc"];
-box[x_] := ToBoxes[If[MatrixQ[x], MatrixForm[x], x], TraditionalForm];
-list[items_] := RowBox[{"{", RowBox[Riffle[items, ","]], "}"}];
-solution[rules_] := Module[{equations = box /@ (rules /. Rule -> Equal)},
-  If[Length[equations] == 1, First[equations], list[equations]]];
-answer := Module[{value, boxes},
-  value = EXPRESSION;
-  Which[
-    Head[value] === Equal, value = Solve[value],
-    MatchQ[Head[value], Less | Greater], value = Reduce[value]];
-  boxes = Which[
-    MatchQ[value, {{__Rule} ..}],
-      If[Length[value] == 1, solution[First[value]], list[solution /@ value]],
-    True, box[value]];
-  {Catch[enc[boxes], "enc"], ToString[value, InputForm, CharacterEncoding -> "PrintableASCII"]}];
-result = TimeConstrained[answer, LIMIT, "timeout"];
-WriteString["stdout", "\nMARKER" <> ExportString[result, "RawJSON", "Compact" -> True] <> "\n"];
-"#;
-    TEMPLATE
-        .replace("LIMIT", &LIMIT.to_string())
-        .replace("MARKER", MARKER)
-        // Last, so that nothing in the expression is replaced.
-        .replace("EXPRESSION", expression)
-}
-
-pub fn evaluate(expression: &str) -> Result<Answer, Msg> {
-    let executable = std::env::var_os("WOLFRAM_SCRIPT").unwrap_or_else(|| "wolframscript".into());
-    let mut command = Command::new(executable);
-    command
-        .args(["-code", &program(expression)])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // no console
-
-    let mut child = command
-        .spawn()
-        .map_err(|error| Msg::CouldNotStartEngine(error.to_string()))?;
-    // Read while waiting, so a long answer cannot fill a pipe and stall.
-    let output = drain(child.stdout.take().ok_or(Msg::EngineNoOutput)?);
-    let errors = drain(child.stderr.take().ok_or(Msg::EngineNoOutput)?);
-
-    let start = Instant::now();
-    while child
-        .try_wait()
-        .map_err(|e| Msg::Raw(e.to_string()))?
-        .is_none()
-    {
-        if start.elapsed() > DEADLINE {
-            // Failing to kill means it has just exited.
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(Msg::EngineTookTooLong);
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    let text = |reader: thread::JoinHandle<std::io::Result<Vec<u8>>>| {
-        let bytes = reader
-            .join()
-            .map_err(|_| Msg::EngineReadFailed)?
-            .map_err(|error| Msg::Raw(error.to_string()))?;
-        Ok::<_, Msg>(String::from_utf8_lossy(&bytes).into_owned())
-    };
-    let mut output = text(output)?;
-    // What went wrong may only be on stderr; the answer is looked for first.
-    output.push('\n');
-    output.push_str(&text(errors)?);
-    read(&output)
-}
-
-fn drain(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<std::io::Result<Vec<u8>>> {
-    thread::spawn(move || {
-        let mut bytes = Vec::new();
-        pipe.read_to_end(&mut bytes).map(|_| bytes)
-    })
-}
-
 /// A number without the precision mark Wolfram puts on machine reals.
-fn unmarked(text: &str) -> String {
+pub(super) fn unmarked(text: &str) -> String {
     match text.split_once('`') {
         Some((digits, rest)) if digits.starts_with(|c: char| c.is_ascii_digit()) => {
             let rest =
@@ -128,7 +18,7 @@ fn unmarked(text: &str) -> String {
     }
 }
 
-fn read(output: &str) -> Result<Answer, Msg> {
+pub(super) fn read(output: &str) -> Result<Answer, Msg> {
     let Some(json) = output.lines().find_map(|line| line.strip_prefix(MARKER)) else {
         let message = output.lines().map(str::trim).find(|line| !line.is_empty());
         return Err(message.map_or(Msg::EngineNoAnswer, |line| Msg::Raw(line.to_string())));
@@ -145,7 +35,7 @@ fn read(output: &str) -> Result<Answer, Msg> {
 }
 
 /// The text of a box that is a plain string.
-fn string(value: &Value) -> Option<String> {
+pub(super) fn string(value: &Value) -> Option<String> {
     value
         .as_array()?
         .iter()
@@ -154,7 +44,7 @@ fn string(value: &Value) -> Option<String> {
 }
 
 /// How a character from Wolfram is drawn; `Some(None)` is one that is not.
-fn symbol(c: char) -> Option<Option<char>> {
+pub(super) fn symbol(c: char) -> Option<Option<char>> {
     const FORMAL: [(u32, char); 7] = [
         (63516, 'C'),
         (63517, 'D'),
@@ -182,7 +72,7 @@ fn symbol(c: char) -> Option<Option<char>> {
     })
 }
 
-fn formula(value: &Value) -> Option<Row> {
+pub(super) fn formula(value: &Value) -> Option<Row> {
     let items = value.as_array()?;
     let Some(kind) = items.first().and_then(Value::as_str) else {
         let text = string(value)?;
@@ -247,7 +137,7 @@ fn formula(value: &Value) -> Option<Row> {
 }
 
 /// A sequence of boxes, pairing brackets into fences.
-fn row(items: &[Value]) -> Option<Row> {
+pub(super) fn row(items: &[Value]) -> Option<Row> {
     // The fences still open, and the row each one is inside.
     let mut open: Vec<(char, Row)> = Vec::new();
     let mut current = Row::new();
@@ -296,7 +186,7 @@ fn row(items: &[Value]) -> Option<Row> {
 }
 
 /// The limits of an integral sign, if that is what this box is.
-fn integral_sign(value: &Value) -> Option<(Row, Row)> {
+pub(super) fn integral_sign(value: &Value) -> Option<(Row, Row)> {
     let is_sign = |v: &Value| string(v).as_deref() == Some("∫");
     if is_sign(value) {
         return Some((Row::new(), Row::new()));
@@ -307,6 +197,3 @@ fn integral_sign(value: &Value) -> Option<(Row, Row)> {
     }
     Some((formula(items.get(2)?)?, formula(items.get(3)?)?))
 }
-
-#[cfg(test)]
-mod tests;
