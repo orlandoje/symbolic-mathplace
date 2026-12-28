@@ -45,6 +45,7 @@ pub enum CommandId {
     Redo,
     SelectAll,
     Clear,
+    ToggleToolbars,
     Fraction,
     Power,
     Index,
@@ -67,6 +68,11 @@ pub enum Msg {
     // Command palette.
     TypeACommand,
     NoMatchingCommand,
+    /// A toolbar button's tooltip: the command's name and its key or typed word.
+    Tooltip {
+        name: String,
+        hint: String,
+    },
     /// A command's name, and other words people may search it by (comma-separated).
     CmdName(CommandId),
     CmdAliases(CommandId),
@@ -124,6 +130,8 @@ fn en(msg: &Msg) -> String {
         StillEvaluating => "Still evaluating the previous formula".into(),
         TypeACommand => "Type a command…".into(),
         NoMatchingCommand => "No matching command".into(),
+        Tooltip { name, hint } if hint.is_empty() => name.clone(),
+        Tooltip { name, hint } => format!("{name}  ({hint})"),
         CmdName(id) => command_name(*id).into(),
         CmdAliases(id) => command_aliases(*id).into(),
         SomethingMissing => "Something is missing".into(),
@@ -165,6 +173,7 @@ fn command_name(id: CommandId) -> &'static str {
         Redo => "Redo",
         SelectAll => "Select all",
         Clear => "Clear formula",
+        ToggleToolbars => "Toggle toolbars",
         Fraction => "Fraction",
         Power => "Power",
         Index => "Index",
@@ -186,6 +195,7 @@ fn command_aliases(id: CommandId) -> &'static str {
         Redo => "again, forward",
         SelectAll => "everything",
         Clear => "reset, empty, delete all, new",
+        ToggleToolbars => "show toolbar, hide toolbar, ribbon, buttons",
         Fraction => "quotient, division, divide, ratio, over",
         Power => "superscript, exponent, raise, exponentiation",
         Index => "subscript, sub, indexed",
@@ -208,6 +218,19 @@ mod tests {
         assert_eq!(Msg::Unexpected('x').text(), "Unexpected “x”");
         assert_eq!(Msg::NoAnswerAfter(30).text(), "No answer after 30 seconds");
         assert_eq!(Msg::Raw("Not activated.".into()).text(), "Not activated.");
+    }
+
+    #[test]
+    fn a_tooltip_names_the_command_and_its_key() {
+        let tip = |hint: &str| {
+            Msg::Tooltip {
+                name: "Undo".into(),
+                hint: hint.into(),
+            }
+            .text()
+        };
+        assert_eq!(tip("Ctrl+Z"), "Undo  (Ctrl+Z)");
+        assert_eq!(tip(""), "Undo");
     }
 
     #[test]
