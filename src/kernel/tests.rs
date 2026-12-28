@@ -43,6 +43,42 @@ fn boxes_become_a_formula() {
 }
 
 #[test]
+fn a_grid_becomes_a_matrix_without_doubled_brackets() {
+    let boxes = json!([
+        "row",
+        [
+            s("("),
+            s("\u{2060}"),
+            [
+                "grid",
+                [[s("1"), ["sup", s("x"), s("2")]], [s("3"), s("4")]]
+            ],
+            s("\u{2060}"),
+            s(")"),
+        ]
+    ]);
+    assert_eq!(
+        formula(&boxes).unwrap(),
+        vec![Node::Matrix {
+            cols: 2,
+            cells: vec![
+                syms("1"),
+                vec![Node::Sym('x'), Node::Sup { exp: syms("2") }],
+                syms("3"),
+                syms("4"),
+            ],
+        }]
+    );
+}
+
+#[test]
+fn a_ragged_or_empty_grid_is_shown_as_text() {
+    let ragged = json!(["grid", [[s("1"), s("2")], [s("3")]]]);
+    assert_eq!(formula(&ragged), None);
+    assert_eq!(formula(&json!(["grid", []])), None);
+}
+
+#[test]
 fn special_characters_are_translated_or_refused() {
     assert_eq!(formula(&s("\u{f74d}\u{f74e}\u{f7c1}")), None);
     assert_eq!(
@@ -165,6 +201,7 @@ fn the_engine_sums_and_takes_limits() {
                     text: None,
                     control: false,
                     shift: false,
+                    alt: false,
                 });
             } else {
                 editor.type_char(c);
@@ -177,4 +214,30 @@ fn the_engine_sums_and_takes_limits() {
             "{keys}"
         );
     }
+}
+
+#[test]
+#[ignore = "needs an activated Wolfram Engine"]
+fn the_engine_works_with_matrices() {
+    // det of [[1,2],[3,4]] is -2; the inverse of [[1,2],[3,4]] is a matrix; a product too.
+    let mut run =
+        |expression: &str| evaluate(expression).unwrap_or_else(|e| panic!("{expression}: {e}"));
+    assert_eq!(
+        run("Det[List[List[1, 2], List[3, 4]]]"),
+        Answer::Formula(syms("-2"))
+    );
+    let Answer::Formula(row) = run("Times[2, List[List[1, 2], List[3, 4]]]") else {
+        panic!("not a formula")
+    };
+    assert!(
+        matches!(&row[..], [Node::Matrix { cols: 2, cells }] if cells.len() == 4),
+        "{row:?}"
+    );
+    let Answer::Formula(row) = run("Inverse[List[List[1, 2], List[3, 4]]]") else {
+        panic!("not a formula")
+    };
+    assert!(
+        matches!(&row[..], [Node::Matrix { cols: 2, .. }]),
+        "{row:?}"
+    );
 }

@@ -37,8 +37,9 @@ enc[SuperscriptBox[a_, b_, ___]] := {"sup", enc[a], enc[b]};
 enc[SubscriptBox[a_, b_, ___]] := {"sub", enc[a], enc[b]};
 enc[SubsuperscriptBox[a_, b_, c_, ___]] := {"subsup", enc[a], enc[b], enc[c]};
 enc[SqrtBox[a_, ___]] := {"sqrt", enc[a]};
+enc[GridBox[rows_List, ___]] := {"grid", Map[enc, rows, {2}]};
 enc[_] := Throw["failed", "enc"];
-box[x_] := ToBoxes[x, TraditionalForm];
+box[x_] := ToBoxes[If[MatrixQ[x], MatrixForm[x], x], TraditionalForm];
 list[items_] := RowBox[{"{", RowBox[Riffle[items, ","]], "}"}];
 solution[rules_] := Module[{equations = box /@ (rules /. Rule -> Equal)},
   If[Length[equations] == 1, First[equations], list[equations]]];
@@ -225,6 +226,22 @@ fn formula(value: &Value) -> Option<Row> {
             base.push(Node::Sup { exp: part(3)? });
             base
         }
+        "grid" => {
+            let rows = items.get(1)?.as_array()?;
+            let cols = rows.first()?.as_array()?.len();
+            let cells: Option<Vec<Row>> = rows
+                .iter()
+                .map(|row| {
+                    let row = row.as_array().filter(|cells| cells.len() == cols)?;
+                    row.iter().map(formula).collect::<Option<Vec<_>>>()
+                })
+                .collect::<Option<Vec<_>>>()
+                .map(|rows| rows.into_iter().flatten().collect());
+            vec![Node::Matrix {
+                cols,
+                cells: cells.filter(|cells| cols > 0 && !cells.is_empty())?,
+            }]
+        }
         _ => return None,
     })
 }
@@ -256,10 +273,15 @@ fn row(items: &[Value]) -> Option<Row> {
             {
                 let (bracket, outer) = open.pop()?;
                 let body = std::mem::replace(&mut current, outer);
-                current.push(Node::Fence {
-                    open: bracket,
-                    body,
-                });
+                // Wolfram draws a matrix's own brackets around it; the matrix draws its own.
+                if bracket == '(' && matches!(body[..], [Node::Matrix { .. }]) {
+                    current.extend(body);
+                } else {
+                    current.push(Node::Fence {
+                        open: bracket,
+                        body,
+                    });
+                }
             }
             _ => current.extend(formula(item)?),
         }

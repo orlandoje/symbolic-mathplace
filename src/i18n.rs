@@ -54,6 +54,15 @@ pub enum CommandId {
     Summation,
     Product,
     Limit,
+    Matrix,
+    AddRow,
+    AddColumn,
+    RemoveRow,
+    RemoveColumn,
+    RemoveRowAbove,
+    RemoveRowBelow,
+    RemoveColumnLeft,
+    RemoveColumnRight,
     Pi,
     Infinity,
 }
@@ -68,6 +77,13 @@ pub enum Msg {
     // Command palette.
     TypeACommand,
     NoMatchingCommand,
+    /// The size picker's heading, such as "3 × 4 matrix".
+    MatrixSize {
+        rows: usize,
+        cols: usize,
+    },
+    /// The size picker's hint line.
+    MatrixPickerHint,
     /// A toolbar button's tooltip: the command's name and its key or typed word.
     Tooltip {
         name: String,
@@ -130,6 +146,8 @@ fn en(msg: &Msg) -> String {
         StillEvaluating => "Still evaluating the previous formula".into(),
         TypeACommand => "Type a command…".into(),
         NoMatchingCommand => "No matching command".into(),
+        MatrixSize { rows, cols } => format!("{rows} × {cols} matrix"),
+        MatrixPickerHint => "Click or press Enter to insert · arrows resize · Esc cancels".into(),
         Tooltip { name, hint } if hint.is_empty() => name.clone(),
         Tooltip { name, hint } => format!("{name}  ({hint})"),
         CmdName(id) => command_name(*id).into(),
@@ -182,6 +200,15 @@ fn command_name(id: CommandId) -> &'static str {
         Summation => "Summation",
         Product => "Product",
         Limit => "Limit",
+        Matrix => "Matrix",
+        AddRow => "Add row",
+        AddColumn => "Add column",
+        RemoveRow => "Remove row",
+        RemoveColumn => "Remove column",
+        RemoveRowAbove => "Remove row above",
+        RemoveRowBelow => "Remove row below",
+        RemoveColumnLeft => "Remove column left",
+        RemoveColumnRight => "Remove column right",
         Pi => "Pi",
         Infinity => "Infinity",
     }
@@ -204,6 +231,15 @@ fn command_aliases(id: CommandId) -> &'static str {
         Summation => "sum, sigma, series, total",
         Product => "multiply, factors, prod",
         Limit => "approaches, tends to, lim",
+        Matrix => "grid, table, array, vector, determinant, rows and columns, mat",
+        AddRow => "insert row, new row, row below, row above",
+        AddColumn => "insert column, new column, column right, column left",
+        RemoveRow => "delete row, drop row",
+        RemoveColumn => "delete column, drop column",
+        RemoveRowAbove => "delete row above, drop row above",
+        RemoveRowBelow => "delete row below, drop row below",
+        RemoveColumnLeft => "delete column left, drop column left",
+        RemoveColumnRight => "delete column right, drop column right",
         Pi => "circle constant",
         Infinity => "unbounded, endless, inf",
     }

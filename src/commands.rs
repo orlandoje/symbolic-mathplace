@@ -1,7 +1,7 @@
 //! The command palette's commands and how a typed query filters them.
 //! No GPUI types, so all of it is unit-tested.
 
-use crate::editor::Editor;
+use crate::editor::{Editor, Relative};
 use crate::i18n::{CommandId, Msg};
 use crate::layout::{Engine, Layout};
 use crate::model::{Node, Row};
@@ -14,6 +14,10 @@ pub enum Action {
     SelectAll,
     Clear,
     ToggleToolbars,
+    /// Opens the size picker (the toolbar's Matrix button); the view's.
+    PickMatrix,
+    /// Reshapes the matrix the caret is in.
+    Matrix(Relative),
     /// Typed into the formula as if from the keyboard, so templates expand as usual.
     Type(&'static str),
 }
@@ -52,7 +56,9 @@ impl Command {
             row
         };
         Some(match self.id {
-            Evaluate | Undo | Redo | SelectAll | Clear | ToggleToolbars => return None,
+            Evaluate | Undo | Redo | SelectAll | Clear | ToggleToolbars | AddRow | AddColumn
+            | RemoveRow | RemoveColumn | RemoveRowAbove | RemoveRowBelow | RemoveColumnLeft
+            | RemoveColumnRight => return None,
             Fraction => vec![Node::Frac {
                 num: syms("a"),
                 den: syms("b"),
@@ -71,6 +77,10 @@ impl Command {
                 upper: syms("n"),
                 body: syms("k"),
             }],
+            Matrix => vec![Node::Matrix {
+                cols: 2,
+                cells: vec![syms("a"), syms("b"), syms("c"), syms("d")],
+            }],
             Limit => vec![Node::Limit {
                 sub: syms("x→0"),
                 body: syms("x"),
@@ -78,6 +88,15 @@ impl Command {
             Pi => syms("π"),
             Infinity => syms("∞"),
         })
+    }
+
+    /// What the toolbar button does. A matrix asks for its size there, while the palette
+    /// inserts the default 2 × 2, as typing `mat` does.
+    pub fn button_action(&self) -> Action {
+        match self.id {
+            CommandId::Matrix => Action::PickMatrix,
+            _ => self.action,
+        }
     }
 
     fn aliases(&self) -> String {
@@ -104,7 +123,7 @@ pub fn toolbar(group: Group) -> impl Iterator<Item = &'static Command> {
     COMMANDS.iter().filter(move |c| c.toolbar == Some(group))
 }
 
-pub static COMMANDS: [Command; 16] = [
+pub static COMMANDS: [Command; 25] = [
     command(
         CommandId::Evaluate,
         Some(Group::Edit),
@@ -165,6 +184,60 @@ pub static COMMANDS: [Command; 16] = [
         Action::Type("lim"),
     ),
     command(
+        CommandId::Matrix,
+        Some(Group::Templates),
+        "mat",
+        Action::Type("mat"),
+    ),
+    command(
+        CommandId::AddRow,
+        None,
+        "Alt+↓",
+        Action::Matrix(Relative::RowBelow),
+    ),
+    command(
+        CommandId::AddColumn,
+        None,
+        "Alt+→",
+        Action::Matrix(Relative::ColumnRight),
+    ),
+    command(
+        CommandId::RemoveRow,
+        None,
+        "",
+        Action::Matrix(Relative::RemoveRow),
+    ),
+    command(
+        CommandId::RemoveColumn,
+        None,
+        "",
+        Action::Matrix(Relative::RemoveColumn),
+    ),
+    command(
+        CommandId::RemoveRowAbove,
+        None,
+        "Alt+Shift+↑",
+        Action::Matrix(Relative::RemoveRowAbove),
+    ),
+    command(
+        CommandId::RemoveRowBelow,
+        None,
+        "Alt+Shift+↓",
+        Action::Matrix(Relative::RemoveRowBelow),
+    ),
+    command(
+        CommandId::RemoveColumnLeft,
+        None,
+        "Alt+Shift+←",
+        Action::Matrix(Relative::RemoveColumnLeft),
+    ),
+    command(
+        CommandId::RemoveColumnRight,
+        None,
+        "Alt+Shift+→",
+        Action::Matrix(Relative::RemoveColumnRight),
+    ),
+    command(
         CommandId::Pi,
         Some(Group::Symbols),
         "pi",
@@ -223,6 +296,56 @@ pub fn matching(query: &str) -> Vec<&'static Command> {
     found.into_iter().map(|(_, c)| c).collect()
 }
 
+/// The size picker the toolbar's Matrix button opens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MatrixPicker {
+    pub rows: usize,
+    pub cols: usize,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum PickerOutcome {
+    Stay,
+    Close,
+    Insert { rows: usize, cols: usize },
+}
+
+impl MatrixPicker {
+    /// The most rows or columns it offers; a matrix can be grown further after it is inserted.
+    pub const MAX: usize = 8;
+
+    /// The pointer is over the cell at `row`, `col` (from 0): the size reaches it.
+    pub fn hover(&mut self, row: usize, col: usize) {
+        self.rows = (row + 1).clamp(1, Self::MAX);
+        self.cols = (col + 1).clamp(1, Self::MAX);
+    }
+
+    pub fn key(&mut self, key: &str) -> PickerOutcome {
+        match key {
+            "escape" => return PickerOutcome::Close,
+            "enter" => {
+                return PickerOutcome::Insert {
+                    rows: self.rows,
+                    cols: self.cols,
+                };
+            }
+            "up" => self.rows = self.rows.saturating_sub(1).max(1),
+            "down" => self.rows = (self.rows + 1).min(Self::MAX),
+            "left" => self.cols = self.cols.saturating_sub(1).max(1),
+            "right" => self.cols = (self.cols + 1).min(Self::MAX),
+            _ => {}
+        }
+        PickerOutcome::Stay
+    }
+}
+
+impl Default for MatrixPicker {
+    /// The same as typing `mat`.
+    fn default() -> Self {
+        Self { rows: 2, cols: 2 }
+    }
+}
+
 /// A preview laid out to fit `height` pixels, at most `size` pixels for the text.
 pub fn preview_layout(engine: &Engine, row: &Row, size: f32, height: f32) -> Layout {
     let mut layout = engine.layout(row, size);
@@ -238,7 +361,10 @@ pub fn preview_layout(engine: &Engine, row: &Row, size: f32, height: f32) -> Lay
 /// Runs an action that only changes the formula; `Evaluate` is the view's.
 pub fn apply(editor: &mut Editor, action: Action) {
     match action {
-        Action::Evaluate | Action::ToggleToolbars => {}
+        Action::Evaluate | Action::ToggleToolbars | Action::PickMatrix => {}
+        Action::Matrix(change) => {
+            editor.matrix_relative(change);
+        }
         Action::Undo => editor.undo(),
         Action::Redo => editor.redo(),
         Action::SelectAll => editor.select_all(),
@@ -489,6 +615,7 @@ mod tests {
             CommandId::Summation => matches!(node, Node::BigOp { op: '∑', .. }),
             CommandId::Product => matches!(node, Node::BigOp { op: '∏', .. }),
             CommandId::Limit => matches!(node, Node::Limit { .. }),
+            CommandId::Matrix => matches!(node, Node::Matrix { .. }),
             CommandId::Pi => *node == Node::Sym('π'),
             CommandId::Infinity => *node == Node::Sym('∞'),
             other => panic!("{other:?} is not a template"),
@@ -728,6 +855,7 @@ mod tests {
             Node::BigOp { op: '∑', .. } => Some(CommandId::Summation),
             Node::BigOp { .. } => Some(CommandId::Product),
             Node::Limit { .. } => Some(CommandId::Limit),
+            Node::Matrix { .. } => Some(CommandId::Matrix),
         }
     }
 
@@ -778,7 +906,7 @@ mod tests {
             ids(Group::Edit),
             [CommandId::Evaluate, CommandId::Undo, CommandId::Redo]
         );
-        assert_eq!(ids(Group::Templates).len(), 8);
+        assert_eq!(ids(Group::Templates).len(), 9);
         assert_eq!(ids(Group::Symbols), [CommandId::Pi, CommandId::Infinity]);
         // Every command's id appears once.
         for command in COMMANDS.iter() {
@@ -798,5 +926,76 @@ mod tests {
                 assert_eq!(command.toolbar, Some(group));
             }
         }
+    }
+
+    #[test]
+    fn the_picker_starts_at_two_by_two_like_typing_mat() {
+        assert_eq!(MatrixPicker::default(), MatrixPicker { rows: 2, cols: 2 });
+    }
+
+    #[test]
+    fn the_picker_follows_the_pointer_and_stays_in_range() {
+        let mut picker = MatrixPicker::default();
+        picker.hover(2, 4);
+        assert_eq!(picker, MatrixPicker { rows: 3, cols: 5 });
+        picker.hover(99, 99);
+        assert_eq!(
+            (picker.rows, picker.cols),
+            (MatrixPicker::MAX, MatrixPicker::MAX)
+        );
+    }
+
+    #[test]
+    fn the_picker_keys_resize_insert_and_cancel() {
+        let mut picker = MatrixPicker::default();
+        assert_eq!(picker.key("right"), PickerOutcome::Stay);
+        assert_eq!(picker.key("down"), PickerOutcome::Stay);
+        assert_eq!(
+            picker.key("enter"),
+            PickerOutcome::Insert { rows: 3, cols: 3 }
+        );
+        for _ in 0..10 {
+            picker.key("up");
+            picker.key("left");
+        }
+        assert_eq!((picker.rows, picker.cols), (1, 1), "never below one");
+        for _ in 0..20 {
+            picker.key("down");
+            picker.key("right");
+        }
+        assert_eq!(
+            (picker.rows, picker.cols),
+            (MatrixPicker::MAX, MatrixPicker::MAX)
+        );
+        assert_eq!(picker.key("x"), PickerOutcome::Stay);
+        assert_eq!(picker.key("escape"), PickerOutcome::Close);
+    }
+
+    #[test]
+    fn the_toolbar_asks_for_a_size_but_the_palette_inserts_two_by_two() {
+        let matrix = COMMANDS.iter().find(|c| c.id == CommandId::Matrix).unwrap();
+        assert_eq!(matrix.button_action(), Action::PickMatrix);
+        assert_eq!(matrix.action, Action::Type("mat"));
+        // Every other command's button does what its palette entry does.
+        for command in COMMANDS.iter().filter(|c| c.id != CommandId::Matrix) {
+            assert_eq!(command.button_action(), command.action);
+        }
+    }
+
+    #[test]
+    fn matrix_commands_work_on_the_matrix_around_the_caret() {
+        let mut editor = Editor::default();
+        apply(&mut editor, Action::Type("mat"));
+        apply(&mut editor, Action::Matrix(Relative::RowBelow));
+        apply(&mut editor, Action::Matrix(Relative::ColumnRight));
+        assert!(matches!(&editor.root[..], [Node::Matrix { cols: 3, cells }] if cells.len() == 9));
+        apply(&mut editor, Action::Matrix(Relative::RemoveRow));
+        apply(&mut editor, Action::Matrix(Relative::RemoveColumn));
+        assert!(matches!(&editor.root[..], [Node::Matrix { cols: 2, cells }] if cells.len() == 4));
+        // Outside any matrix they do nothing.
+        let mut plain = Editor::default();
+        apply(&mut plain, Action::Type("x"));
+        apply(&mut plain, Action::Matrix(Relative::RowBelow));
+        assert_eq!(plain.root.len(), 1);
     }
 }
