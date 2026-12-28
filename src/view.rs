@@ -4,13 +4,15 @@ use std::rc::Rc;
 
 use gpui::{
     App, Bounds, Context, Decorations, DispatchPhase, Entity, FocusHandle, FontId, GlyphId,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Window,
-    canvas, div, fill, point, prelude::*, px, rgb, size,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
+    ScrollEvent, Window, canvas, div, fill, point, prelude::*, px, rgb, size,
 };
 
 use crate::{
     chrome,
+    commands::{self, Action, Outcome, Palette},
     editor::{Editor, Key},
+    i18n::Msg,
     kernel::{self, Answer},
     layout::{Engine, Layout, Rule},
     meaning,
@@ -27,6 +29,14 @@ const SURFACE0: u32 = 0x313244;
 const SURFACE2: u32 = 0x585b70;
 const SUBTEXT: u32 = 0xa6adc8;
 const RED: u32 = 0xf38ba8;
+const MANTLE: u32 = 0x181825;
+const BLUE: u32 = 0x89b4fa;
+
+/// Commands shown at once in the palette.
+const PALETTE_ROWS: usize = 5;
+const ROW_HEIGHT: f32 = 36.0;
+const PREVIEW_WIDTH: f32 = 64.0;
+const PREVIEW_SIZE: f32 = 22.0;
 
 /// Space between the formula and its result.
 const GAP: f32 = 56.0;
@@ -35,7 +45,7 @@ enum Evaluation {
     None,
     Running,
     Done(Answer),
-    Failed(String),
+    Failed(Msg),
 }
 
 pub struct View {
@@ -46,6 +56,7 @@ pub struct View {
     /// Where the mouse button went down, while it is held.
     drag_from: Option<Caret>,
     evaluation: Evaluation,
+    palette: Option<Palette>,
     /// Whether an engine process is at work, even for a formula since changed.
     busy: bool,
     /// Counts changes, so that a late answer to an old formula is dropped.
@@ -61,6 +72,7 @@ impl View {
             editor: Editor::default(),
             drag_from: None,
             evaluation: Evaluation::None,
+            palette: None,
             busy: false,
             version: 0,
         }
@@ -75,23 +87,28 @@ impl View {
         if keystroke.modifiers.platform {
             return;
         }
-        let handled = if keystroke.key == "enter" {
+        let opens = keystroke.key == "f1" || (keystroke.modifiers.control && keystroke.key == "p");
+        let handled = if opens {
+            self.palette = self.palette.is_none().then(Palette::default);
+            true
+        } else if self.palette.is_some() {
+            // A chord is not text for the query.
+            let chord = keystroke.modifiers.control || keystroke.modifiers.alt;
+            let text = keystroke.key_char.as_deref().filter(|_| !chord);
+            self.palette_key(&keystroke.key, text, cx);
+            true
+        } else if keystroke.key == "enter" {
             self.evaluate(cx);
             true
         } else {
-            let before = self.editor.root.clone();
-            let handled = self.editor.key(Key {
-                name: &keystroke.key,
-                text: keystroke.key_char.as_deref(),
-                control: keystroke.modifiers.control,
-                shift: keystroke.modifiers.shift,
-            });
-            // A result belongs to the formula it was computed from.
-            if self.editor.root != before {
-                self.evaluation = Evaluation::None;
-                self.version += 1;
-            }
-            handled
+            self.edit(|editor| {
+                editor.key(Key {
+                    name: &keystroke.key,
+                    text: keystroke.key_char.as_deref(),
+                    control: keystroke.modifiers.control,
+                    shift: keystroke.modifiers.shift,
+                })
+            })
         };
         if handled {
             // A drag in progress holds positions in the formula as it was.
@@ -101,12 +118,195 @@ impl View {
         }
     }
 
+    /// Changes the formula; a result belongs to the formula it was computed from.
+    fn edit(&mut self, change: impl FnOnce(&mut Editor) -> bool) -> bool {
+        let before = self.editor.root.clone();
+        let handled = change(&mut self.editor);
+        if self.editor.root != before {
+            self.evaluation = Evaluation::None;
+            self.version += 1;
+        }
+        handled
+    }
+
+    fn palette_key(&mut self, key: &str, text: Option<&str>, cx: &mut Context<Self>) {
+        let Some(palette) = self.palette.as_mut() else {
+            return;
+        };
+        match palette.key(key, text) {
+            Outcome::Stay => {}
+            Outcome::Close => self.palette = None,
+            Outcome::Run(action) => {
+                self.palette = None;
+                self.run(action, cx);
+            }
+        }
+    }
+
+    /// A click on a palette row.
+    fn palette_choose(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(palette) = self.palette.as_mut() else {
+            return;
+        };
+        if let Outcome::Run(action) = palette.choose(index) {
+            self.palette = None;
+            self.run(action, cx);
+        }
+        cx.notify();
+    }
+
+    /// The palette box: the query with a caret, then the matching commands.
+    fn palette_panel(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let palette = self.palette.as_ref()?;
+        let font = self.font;
+        let found = commands::matching(&palette.query);
+        // Few rows at a time, so the box fits the smallest window; the chosen row stays in view.
+        let first = (palette.selected + 1).saturating_sub(PALETTE_ROWS);
+        let rows: Vec<_> = if found.is_empty() {
+            vec![
+                div()
+                    .px(px(12.0))
+                    .py(px(6.0))
+                    .text_color(rgb(SUBTEXT))
+                    .child(Msg::NoMatchingCommand.text())
+                    .into_any_element(),
+            ]
+        } else {
+            found
+                .iter()
+                .enumerate()
+                .skip(first)
+                .take(PALETTE_ROWS)
+                .map(|(i, command)| {
+                    let preview = command.preview().map(|row| {
+                        Rc::new(commands::preview_layout(
+                            &self.engine,
+                            &row,
+                            PREVIEW_SIZE,
+                            ROW_HEIGHT - 8.0,
+                        ))
+                    });
+                    div()
+                        .id(("command", i))
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .h(px(ROW_HEIGHT))
+                        .px(px(12.0))
+                        .text_color(rgb(TEXT))
+                        .cursor_pointer()
+                        .when(i == palette.selected, |row| row.bg(rgb(SURFACE2)))
+                        .hover(|row| row.bg(rgb(SURFACE0)))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                                view.palette_choose(i, cx);
+                                cx.stop_propagation();
+                            }),
+                        )
+                        .child(
+                            canvas(
+                                |_, _, _| (),
+                                move |bounds, _, window, _| {
+                                    if let Some(layout) = &preview {
+                                        // Centered in its box, on the middle of its height.
+                                        let origin = point(
+                                            bounds.center().x - px(layout.width / 2.0),
+                                            bounds.center().y
+                                                + px((layout.ascent - layout.descent) / 2.0),
+                                        );
+                                        paint_formula(layout, origin, font, window);
+                                    }
+                                },
+                            )
+                            .w(px(PREVIEW_WIDTH))
+                            .h_full()
+                            .flex_none(),
+                        )
+                        .child(div().flex_1().child(command.name()))
+                        .child(div().text_color(rgb(SUBTEXT)).child(command.hint))
+                        .into_any_element()
+                })
+                .collect()
+        };
+        // The caret sits where the next letter goes: after the query.
+        let caret = || div().w(px(2.0)).h(px(20.0)).flex_none().bg(rgb(ROSEWATER));
+        let query = if palette.query.is_empty() {
+            div().flex().items_center().child(caret()).child(
+                div()
+                    .pl(px(4.0))
+                    .text_color(rgb(SUBTEXT))
+                    .child(Msg::TypeACommand.text()),
+            )
+        } else {
+            div()
+                .flex()
+                .items_center()
+                .child(div().text_color(rgb(TEXT)).child(palette.query.clone()))
+                .child(caret())
+        };
+        Some(
+            div()
+                .absolute()
+                .top(px(30.0))
+                .left_0()
+                .w_full()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .id("palette")
+                        .w(px(520.0))
+                        // Clicks on the box are not clicks on the formula below it.
+                        .occlude()
+                        .flex()
+                        .flex_col()
+                        .bg(rgb(MANTLE))
+                        .border_1()
+                        .border_color(rgb(BLUE))
+                        .rounded(px(8.0))
+                        .py(px(6.0))
+                        .on_scroll(cx.listener(|view, event: &ScrollEvent, _, cx| {
+                            // The wheel moves the choice, which scrolls the list.
+                            let step = event.delta.pixel_delta(px(ROW_HEIGHT)).y;
+                            let key = if step < px(0.0) { "down" } else { "up" };
+                            if step != px(0.0)
+                                && let Some(palette) = view.palette.as_mut()
+                            {
+                                palette.key(key, None);
+                                cx.notify();
+                            }
+                        }))
+                        .child(
+                            div()
+                                .px(px(12.0))
+                                .py(px(8.0))
+                                .flex()
+                                .gap(px(8.0))
+                                .child(div().text_color(rgb(BLUE)).child("›"))
+                                .child(query),
+                        )
+                        .children(rows),
+                ),
+        )
+    }
+
+    fn run(&mut self, action: Action, cx: &mut Context<Self>) {
+        if action == Action::Evaluate {
+            self.evaluate(cx);
+        } else {
+            self.edit(|editor| {
+                commands::apply(editor, action);
+                true
+            });
+        }
+    }
+
     fn evaluate(&mut self, cx: &mut Context<Self>) {
         // One engine at a time: its licence allows only a few.
         if self.busy {
             if !matches!(self.evaluation, Evaluation::Running) {
-                self.evaluation =
-                    Evaluation::Failed("Still evaluating the previous formula".into());
+                self.evaluation = Evaluation::Failed(Msg::StillEvaluating);
             }
             return;
         }
@@ -165,12 +365,13 @@ impl Render for View {
             _ => None,
         };
         let status = match &self.evaluation {
-            Evaluation::None => Some(("Enter evaluates".to_string(), SUBTEXT)),
-            Evaluation::Running => Some(("Evaluating…".to_string(), SUBTEXT)),
-            Evaluation::Failed(message) => Some((message.clone(), RED)),
+            Evaluation::None => None,
+            Evaluation::Running => Some((Msg::Evaluating.text(), SUBTEXT)),
+            Evaluation::Failed(message) => Some((message.text(), RED)),
             Evaluation::Done(Answer::Text(text)) => Some((text.clone(), TEXT)),
             Evaluation::Done(Answer::Formula(_)) => None,
         };
+        let (status_text, status_color) = status.unwrap_or((String::new(), SUBTEXT));
         div()
             .size_full()
             .flex()
@@ -178,7 +379,7 @@ impl Render for View {
             .bg(rgb(BASE))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
-            .children(framed.then(|| chrome::title_bar("Mathplace")))
+            .children(framed.then(|| chrome::title_bar(&Msg::AppName.text())))
             .child(
                 canvas(
                     |_, _, _| (),
@@ -187,14 +388,22 @@ impl Render for View {
                 .flex_1()
                 .w_full(),
             )
-            .children(status.map(|(text, color)| {
+            .child(
+                // The result of the last action on the left, the standing hint on the right.
                 div()
+                    .flex()
                     .flex_none()
+                    .justify_between()
                     .px(px(16.0))
                     .py(px(10.0))
-                    .text_color(rgb(color))
-                    .child(text)
-            }))
+                    .child(div().text_color(rgb(status_color)).child(status_text))
+                    .child(
+                        div()
+                            .text_color(rgb(SUBTEXT))
+                            .child(Msg::EnterEvaluates.text()),
+                    ),
+            )
+            .children(self.palette_panel(cx))
             .children(resizable.then(chrome::resize_edges).into_iter().flatten())
     }
 }
@@ -265,6 +474,10 @@ fn paint(
             return;
         };
         down.update(cx, |view, cx| {
+            if view.palette.take().is_some() {
+                cx.notify();
+                return;
+            }
             view.drag_from = Some(caret.clone());
             view.editor.click(caret);
             cx.notify();

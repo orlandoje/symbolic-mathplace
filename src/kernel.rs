@@ -9,6 +9,7 @@ use std::{
 
 use serde_json::Value;
 
+use crate::i18n::Msg;
 use crate::model::{Node, Row, closing};
 
 #[derive(Debug, PartialEq)]
@@ -61,7 +62,7 @@ WriteString["stdout", "\nMARKER" <> ExportString[result, "RawJSON", "Compact" ->
         .replace("EXPRESSION", expression)
 }
 
-pub fn evaluate(expression: &str) -> Result<Answer, String> {
+pub fn evaluate(expression: &str) -> Result<Answer, Msg> {
     let executable = std::env::var_os("WOLFRAM_SCRIPT").unwrap_or_else(|| "wolframscript".into());
     let mut command = Command::new(executable);
     command
@@ -74,27 +75,31 @@ pub fn evaluate(expression: &str) -> Result<Answer, String> {
 
     let mut child = command
         .spawn()
-        .map_err(|error| format!("Could not start wolframscript: {error}"))?;
+        .map_err(|error| Msg::CouldNotStartEngine(error.to_string()))?;
     // Read while waiting, so a long answer cannot fill a pipe and stall.
-    let output = drain(child.stdout.take().ok_or("No output from wolframscript")?);
-    let errors = drain(child.stderr.take().ok_or("No output from wolframscript")?);
+    let output = drain(child.stdout.take().ok_or(Msg::EngineNoOutput)?);
+    let errors = drain(child.stderr.take().ok_or(Msg::EngineNoOutput)?);
 
     let start = Instant::now();
-    while child.try_wait().map_err(|e| e.to_string())?.is_none() {
+    while child
+        .try_wait()
+        .map_err(|e| Msg::Raw(e.to_string()))?
+        .is_none()
+    {
         if start.elapsed() > DEADLINE {
             // Failing to kill means it has just exited.
             let _ = child.kill();
             let _ = child.wait();
-            return Err("Wolfram Engine took too long".into());
+            return Err(Msg::EngineTookTooLong);
         }
         thread::sleep(Duration::from_millis(20));
     }
     let text = |reader: thread::JoinHandle<std::io::Result<Vec<u8>>>| {
         let bytes = reader
             .join()
-            .map_err(|_| "Reading wolframscript failed")?
-            .map_err(|error| error.to_string())?;
-        Ok::<_, String>(String::from_utf8_lossy(&bytes).into_owned())
+            .map_err(|_| Msg::EngineReadFailed)?
+            .map_err(|error| Msg::Raw(error.to_string()))?;
+        Ok::<_, Msg>(String::from_utf8_lossy(&bytes).into_owned())
     };
     let mut output = text(output)?;
     // What went wrong may only be on stderr; the answer is looked for first.
@@ -122,20 +127,16 @@ fn unmarked(text: &str) -> String {
     }
 }
 
-fn read(output: &str) -> Result<Answer, String> {
+fn read(output: &str) -> Result<Answer, Msg> {
     let Some(json) = output.lines().find_map(|line| line.strip_prefix(MARKER)) else {
-        let message = output
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("Wolfram Engine gave no answer");
-        return Err(message.to_string());
+        let message = output.lines().map(str::trim).find(|line| !line.is_empty());
+        return Err(message.map_or(Msg::EngineNoAnswer, |line| Msg::Raw(line.to_string())));
     };
-    let value: Value = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    let value: Value = serde_json::from_str(json).map_err(|error| Msg::Raw(error.to_string()))?;
     if value == "timeout" {
-        return Err(format!("No answer after {LIMIT} seconds"));
+        return Err(Msg::NoAnswerAfter(LIMIT));
     }
-    let text = value[1].as_str().ok_or("Unreadable answer")?;
+    let text = value[1].as_str().ok_or(Msg::UnreadableAnswer)?;
     Ok(match formula(&value[0]) {
         Some(row) => Answer::Formula(row),
         None => Answer::Text(text.to_string()),
