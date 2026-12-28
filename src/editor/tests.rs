@@ -36,6 +36,13 @@ fn show(row: &Row) -> String {
             Node::Integral { lower, upper, body } => {
                 format!("int({},{},{})", show(lower), show(upper), show(body))
             }
+            Node::BigOp {
+                op,
+                lower,
+                upper,
+                body,
+            } => format!("{op}({},{},{})", show(lower), show(upper), show(body)),
+            Node::Limit { sub, body } => format!("lim({},{})", show(sub), show(body)),
         })
         .collect()
 }
@@ -284,4 +291,72 @@ fn words_do_not_expand_across_a_function_name() {
         assert_eq!(show(&typed(text).root), text);
     }
     assert_eq!(show(&typed("sinpi").root), "sinπ");
+}
+
+#[test]
+fn sums_products_and_limits_open_from_their_names() {
+    assert_eq!(show(&typed("sum").root), "∑(,,)");
+    assert_eq!(show(&typed("prod").root), "∏(,,)");
+    assert_eq!(show(&typed("lim").root), "lim(,)");
+    // The caret starts in the lower slot, where the bound is written.
+    assert_eq!(show(&typed("sumk=1").root), "∑(k=1,,)");
+    assert_eq!(show(&typed("limx->0").root), "lim(x→0,)");
+}
+
+#[test]
+fn the_new_words_follow_a_function_name() {
+    assert_eq!(show(&typed("sinprod").root), "sin∏(,,)");
+}
+
+#[test]
+fn typing_an_arrow() {
+    assert_eq!(show(&typed("a->b").root), "a→b");
+    // Undo gives back the `-` and `>` in one step.
+    let mut editor = typed("a->");
+    editor.undo();
+    assert_eq!(show(&editor.root), "a-");
+    // With a selection, `>` replaces it as any symbol does.
+    let mut editor = typed("a-");
+    editor.select_all();
+    editor.type_char('>');
+    assert_eq!(show(&editor.root), ">");
+}
+
+#[test]
+fn products_and_limits_are_removed_like_sums() {
+    for word in ["prod", "lim"] {
+        let mut editor = typed(word);
+        press(&mut editor, "backspace");
+        assert_eq!(show(&editor.root), "", "{word}");
+    }
+}
+
+#[test]
+fn up_and_down_move_between_the_slots_of_a_sum() {
+    let mut editor = typed("sumk=1");
+    press(&mut editor, "up");
+    assert_eq!(editor.caret.path, vec![(0, 1)]);
+    press(&mut editor, "down");
+    assert_eq!(editor.caret.path, vec![(0, 0)]);
+    let mut editor = typed("limx->0");
+    press(&mut editor, "right");
+    assert_eq!(editor.caret.path, vec![(0, 1)]);
+}
+
+#[test]
+fn a_fraction_stops_at_a_sum_and_a_limit() {
+    let mut editor = typed("sumk=1");
+    press(&mut editor, "right");
+    press(&mut editor, "right");
+    press(&mut editor, "right");
+    assert!(editor.caret.path.is_empty());
+    editor.type_char('/');
+    assert_eq!(show(&editor.root), "∑(k=1,,)frac(,)");
+}
+
+#[test]
+fn an_empty_sum_is_removed_by_backspace() {
+    let mut editor = typed("sum");
+    press(&mut editor, "backspace");
+    assert_eq!(show(&editor.root), "");
 }

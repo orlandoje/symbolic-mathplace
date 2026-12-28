@@ -388,6 +388,54 @@ impl<'a> Engine<'a> {
                 out.place(right, right_x, right_dy);
                 out
             }
+            Node::BigOp {
+                op,
+                lower,
+                upper,
+                body,
+            } => {
+                let body = child(body, size, 2);
+                let lower = child(lower, script, 0);
+                let upper = child(upper, script, 1);
+                let target = self
+                    .px(c.display_operator_min_height() as i32, size)
+                    .max(1.2 * (body.ascent - axis).max(body.descent + axis) * 2.0);
+                let (sign, _) = self.stretch(self.glyph_id(*op), target, size);
+                let shift = (sign.ascent - sign.descent) / 2.0 - axis;
+                let top = shift - sign.ascent;
+                let bottom = shift + sign.descent;
+                let width = sign.width.max(lower.width).max(upper.width);
+                let upper_y = top - units(c.upper_limit_gap_min()) - upper.descent;
+                let lower_y = bottom + units(c.lower_limit_gap_min()) + lower.ascent;
+                let mut out = Layout::default();
+                let (upper_x, lower_x) = ((width - upper.width) / 2.0, (width - lower.width) / 2.0);
+                out.place(upper, upper_x, upper_y);
+                out.place(lower, lower_x, lower_y);
+                let sign_x = (width - sign.width) / 2.0;
+                out.place(sign, sign_x, shift);
+                out.place(body, width + size * 0.15, 0.0);
+                out
+            }
+            Node::Limit { sub, body } => {
+                let body = child(body, size, 1);
+                let sub = child(sub, script, 0);
+                let mut name = Layout::default();
+                for letter in "lim".chars() {
+                    let glyph = self.glyph(self.glyph_id(letter), size);
+                    let (x, advance) = (name.width, glyph.width);
+                    name.place(glyph, x, 0.0);
+                    name.width = x + advance;
+                }
+                let width = name.width.max(sub.width);
+                let sub_y = name.descent + units(c.lower_limit_gap_min()) + sub.ascent;
+                let mut out = Layout::default();
+                let sub_x = (width - sub.width) / 2.0;
+                out.place(sub, sub_x, sub_y);
+                let name_x = (width - name.width) / 2.0;
+                out.place(name, name_x, 0.0);
+                out.place(body, width + size * 0.2, 0.0);
+                out
+            }
             Node::Integral { lower, upper, body } => {
                 let body = child(body, size, 2);
                 let lower = child(lower, script, 0);
@@ -632,6 +680,62 @@ mod tests {
         };
         let fenced = engine.layout(&vec![fence], SIZE);
         assert!(fenced.ascent + fenced.descent >= 0.9 * (inner.ascent + inner.descent));
+    }
+
+    fn big_sum(lower: &str, upper: &str, body: Row) -> Row {
+        let syms = |s: &str| s.chars().map(Node::Sym).collect::<Row>();
+        vec![Node::BigOp {
+            op: '∑',
+            lower: syms(lower),
+            upper: syms(upper),
+            body,
+        }]
+    }
+
+    #[test]
+    fn sum_limits_sit_above_and_below_the_sign_centered() {
+        let engine = Engine::new(FONT).unwrap();
+        let l = engine.layout(&big_sum("k=1", "n", vec![Node::Sym('k')]), SIZE);
+        let lower = slot(&l, &[(0, 0)]);
+        let upper = slot(&l, &[(0, 1)]);
+        assert!(upper.baseline < 0.0 && lower.baseline > 0.0);
+        let center = |s: &Slot| (s.left + s.right) / 2.0;
+        assert!(lower.right - lower.left > upper.right - upper.left);
+        assert!((center(lower) - center(upper)).abs() < 1.0);
+        // The body is to the right of both limits.
+        let body = slot(&l, &[(0, 2)]);
+        assert!(body.left >= lower.right.max(upper.right) - 1.0);
+    }
+
+    #[test]
+    fn sum_sign_covers_a_tall_body() {
+        let engine = Engine::new(FONT).unwrap();
+        let fraction = |num: Row, den: Row| vec![Node::Frac { num, den }];
+        let tall = fraction(
+            fraction(vec![Node::Sym('a')], vec![Node::Sym('b')]),
+            fraction(vec![Node::Sym('c')], vec![Node::Sym('d')]),
+        );
+        let plain = engine.layout(&big_sum("", "", vec![Node::Sym('k')]), SIZE);
+        let with = engine.layout(&big_sum("", "", tall.clone()), SIZE);
+        let body = engine.layout(&tall, SIZE);
+        assert!(with.ascent >= body.ascent && with.descent >= body.descent - 1.0);
+        // The sign is drawn at display size: taller than the text-size letter.
+        let letter = engine.layout(&vec![Node::Sym('∑')], SIZE);
+        let sign = slot(&plain, &[(0, 2)]);
+        assert!(plain.ascent + plain.descent > letter.ascent + letter.descent);
+        assert!(sign.left > 0.0);
+    }
+
+    #[test]
+    fn a_limit_sets_its_subscript_below_the_name() {
+        let engine = Engine::new(FONT).unwrap();
+        let row = vec![Node::Limit {
+            sub: vec![Node::Sym('x'), Node::Sym('→'), Node::Sym('0')],
+            body: vec![Node::Sym('x')],
+        }];
+        let l = engine.layout(&row, SIZE);
+        assert!(slot(&l, &[(0, 0)]).baseline > slot(&l, &[(0, 1)]).baseline);
+        assert!(slot(&l, &[(0, 1)]).left > slot(&l, &[(0, 0)]).left);
     }
 
     #[test]

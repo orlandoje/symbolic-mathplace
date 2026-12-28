@@ -27,6 +27,18 @@ pub enum Node {
         upper: Row,
         body: Row,
     },
+    /// A sum (Σ) or product (Π): the lower slot reads `k=1`.
+    BigOp {
+        op: char,
+        lower: Row,
+        upper: Row,
+        body: Row,
+    },
+    /// A limit: the `sub` slot reads `x→a`.
+    Limit {
+        sub: Row,
+        body: Row,
+    },
 }
 
 pub type Row = Vec<Node>;
@@ -48,7 +60,13 @@ impl Node {
             Node::Sup { exp } => vec![exp],
             Node::Sub { sub } => vec![sub],
             Node::Sqrt { body } | Node::Fence { body, .. } => vec![body],
-            Node::Integral { lower, upper, body } => vec![lower, upper, body],
+            Node::Integral { lower, upper, body }
+            | Node::BigOp {
+                lower, upper, body, ..
+            } => {
+                vec![lower, upper, body]
+            }
+            Node::Limit { sub, body } => vec![sub, body],
         }
     }
 
@@ -59,9 +77,11 @@ impl Node {
             (Node::Sup { exp }, 0) => exp,
             (Node::Sub { sub }, 0) => sub,
             (Node::Sqrt { body } | Node::Fence { body, .. }, 0) => body,
-            (Node::Integral { lower, .. }, 0) => lower,
-            (Node::Integral { upper, .. }, 1) => upper,
-            (Node::Integral { body, .. }, 2) => body,
+            (Node::Integral { lower, .. } | Node::BigOp { lower, .. }, 0) => lower,
+            (Node::Integral { upper, .. } | Node::BigOp { upper, .. }, 1) => upper,
+            (Node::Integral { body, .. } | Node::BigOp { body, .. }, 2) => body,
+            (Node::Limit { sub, .. }, 0) => sub,
+            (Node::Limit { body, .. }, 1) => body,
             (node, slot) => unreachable!("no slot {slot} in {node:?}"),
         }
     }

@@ -46,7 +46,7 @@ fn main() -> anyhow::Result<()> {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(800.0), px(500.0)),
+                size(px(1200.0), px(800.0)),
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {

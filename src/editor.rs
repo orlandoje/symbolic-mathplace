@@ -24,7 +24,7 @@ pub struct Editor {
 }
 
 /// Words that turn into a template or symbol as soon as they are typed.
-const WORDS: [&str; 4] = ["sqrt", "int", "inf", "pi"];
+const WORDS: [&str; 7] = ["sqrt", "int", "inf", "pi", "sum", "prod", "lim"];
 
 impl Editor {
     /// Handles a key; returns false if the editor has no use for it.
@@ -178,6 +178,15 @@ impl Editor {
                 }
             }
             ')' | ']' | '}' => self.close(c),
+            '>' if self.selection().is_none()
+                && self.caret.index > 0
+                && self.row()[self.caret.index - 1] == Node::Sym('-') =>
+            {
+                // `->` is an arrow.
+                self.save();
+                let at = self.caret.index - 1;
+                self.row_mut()[at] = Node::Sym('→');
+            }
             _ => {
                 self.save();
                 self.take_selection();
@@ -288,6 +297,23 @@ impl Editor {
                 };
                 self.enter(integral, 2);
             }
+            "sum" | "prod" => {
+                let op = if word == "sum" { '∑' } else { '∏' };
+                let node = Node::BigOp {
+                    op,
+                    lower: Vec::new(),
+                    upper: Vec::new(),
+                    body: Vec::new(),
+                };
+                self.enter(node, 0);
+            }
+            "lim" => {
+                let node = Node::Limit {
+                    sub: Vec::new(),
+                    body: Vec::new(),
+                };
+                self.enter(node, 0);
+            }
             "inf" => self.insert(Node::Sym('∞')),
             _ => self.insert(Node::Sym('π')),
         }
@@ -394,8 +420,10 @@ impl Editor {
             let target = match &row_at(&self.root, &self.caret.path[..depth])[node] {
                 Node::Frac { .. } if up && slot == 1 => 0,
                 Node::Frac { .. } if !up && slot == 0 => 1,
-                Node::Integral { .. } if up && slot != 1 => 1,
-                Node::Integral { .. } if !up && slot != 0 => 0,
+                Node::Integral { .. } | Node::BigOp { .. } if up && slot != 1 => 1,
+                Node::Integral { .. } | Node::BigOp { .. } if !up && slot != 0 => 0,
+                Node::Limit { .. } if up && slot == 0 => 1,
+                Node::Limit { .. } if !up && slot == 1 => 0,
                 _ => continue,
             };
             self.caret.path.truncate(depth);
@@ -521,7 +549,10 @@ impl Editor {
 fn is_separator(node: &Node) -> bool {
     matches!(
         node,
-        Node::Sym('+' | '-' | '=' | '<' | '>' | ',' | '*') | Node::Integral { .. }
+        Node::Sym('+' | '-' | '=' | '<' | '>' | ',' | '*')
+            | Node::Integral { .. }
+            | Node::BigOp { .. }
+            | Node::Limit { .. }
     )
 }
 

@@ -195,6 +195,8 @@ impl<'a> Parser<'a> {
             }
             Node::Fence { .. } => self.child(index, 0).all(),
             Node::Integral { .. } => self.integral(index),
+            Node::BigOp { op, .. } => self.big_op(index, *op),
+            Node::Limit { .. } => self.limit(index),
             Node::Sup { .. } => fail("A power has no base"),
             Node::Sub { .. } => fail("A subscript is not supported here"),
         }
@@ -295,6 +297,46 @@ impl<'a> Parser<'a> {
         let variable = variable(d.variable);
         let order = d.order;
         Ok(format!("D[{operand}, {{{variable}, {order}}}]"))
+    }
+
+    /// A slot written `k=1` or `x→a`: its variable and the value after `separator`.
+    fn bound(&self, index: usize, slot: usize, separator: char) -> Result<(String, String)> {
+        let child = self.child(index, slot);
+        let hint =
+            format!("Write this as a variable, “{separator}” and a value, such as k{separator}1");
+        if child.row.is_empty() {
+            return Err(Error {
+                message: "Something is missing".into(),
+                slot: Some(child.path),
+            });
+        }
+        let at = child.row.iter().position(|n| *n == Node::Sym(separator));
+        let letter = match (at, child.row.first()) {
+            (Some(1), Some(&Node::Sym(c))) if c.is_ascii_alphabetic() && c != 'e' && c != 'i' => c,
+            _ => return fail(hint),
+        };
+        if child.row.len() < 3 {
+            return Err(Error {
+                message: "Something is missing".into(),
+                slot: Some(child.path),
+            });
+        }
+        let value = Parser::new(child.row, child.path.clone(), 2, child.row.len()).all()?;
+        Ok((variable(letter), value))
+    }
+
+    fn big_op(&mut self, index: usize, op: char) -> Result<String> {
+        let (variable, start) = self.bound(index, 0, '=')?;
+        let end = self.child(index, 1).all()?;
+        let body = self.child(index, 2).all()?;
+        let head = if op == '∑' { "Sum" } else { "Product" };
+        Ok(format!("{head}[{body}, {{{variable}, {start}, {end}}}]"))
+    }
+
+    fn limit(&mut self, index: usize) -> Result<String> {
+        let (variable, target) = self.bound(index, 0, '→')?;
+        let body = self.child(index, 1).all()?;
+        Ok(format!("Limit[{body}, Rule[{variable}, {target}]]"))
     }
 
     fn integral(&mut self, index: usize) -> Result<String> {

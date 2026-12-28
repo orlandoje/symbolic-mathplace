@@ -142,3 +142,36 @@ fn large_numbers_are_drawn_as_powers_of_ten() {
     expected.push(Node::Sup { exp: syms("20") });
     assert_eq!(formula(&s("1.`*^20")).unwrap(), expected);
 }
+
+#[test]
+#[ignore = "needs an activated Wolfram Engine"]
+fn the_engine_sums_and_takes_limits() {
+    let pi_squared_over_six = vec![Node::Frac {
+        num: vec![Node::Sym('π'), Node::Sup { exp: syms("2") }],
+        den: syms("6"),
+    }];
+    for (keys, expected) in [
+        ("sumk=1>inf>1/k^2", pi_squared_over_six),
+        ("limx→0>sinx/x", syms("1")),
+    ] {
+        let mut editor = Editor::default();
+        for c in keys.chars() {
+            if c == '>' {
+                editor.key(crate::editor::Key {
+                    name: "right",
+                    text: None,
+                    control: false,
+                    shift: false,
+                });
+            } else {
+                editor.type_char(c);
+            }
+        }
+        let expression = meaning::expression(&editor.root).expect(keys);
+        assert_eq!(
+            evaluate(&expression),
+            Ok(Answer::Formula(expected)),
+            "{keys}"
+        );
+    }
+}

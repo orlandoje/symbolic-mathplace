@@ -120,3 +120,35 @@ fn empty_lists_orders_and_inverse_hyperbolics() {
     assert_eq!(error("d^>/dx>x").slot, Some(vec![(0, 0), (1, 0)]));
     assert_eq!(means("sinh^-1>x"), "ArcSinh[x]");
 }
+
+#[test]
+fn sums_products_and_limits() {
+    assert_eq!(means("sumk=1>n>k^2"), "Sum[Power[k, 2], {k, 1, n}]");
+    assert_eq!(
+        means("sumk=1>inf>1/k"),
+        "Sum[Divide[1, k], {k, 1, Infinity}]"
+    );
+    assert_eq!(means("prodk=1>n>k"), "Product[k, {k, 1, n}]");
+    assert_eq!(
+        means("limx→0>sinx/x"),
+        "Limit[Divide[Sin[x], x], Rule[x, 0]]"
+    );
+    assert_eq!(means("limx→0>x"), "Limit[x, Rule[x, 0]]");
+}
+
+#[test]
+fn sums_and_limits_report_what_is_wrong() {
+    assert!(error("sumk>n>k").message.contains("variable"));
+    assert!(error("sum1=k>n>k").message.contains("variable"));
+    assert_eq!(error("sum>n>k").slot, Some(vec![(0, 0)]));
+    assert_eq!(error("sumk=1>>k").slot, Some(vec![(0, 1)]));
+    assert_eq!(error("sumk=1>n>").slot, Some(vec![(0, 2)]));
+    assert!(error("limx=0>x").message.contains("variable"));
+}
+
+#[test]
+fn a_bound_without_a_value_points_at_its_slot() {
+    assert_eq!(error("sumk=>n>k").slot, Some(vec![(0, 0)]));
+    assert_eq!(error("limx→>x").slot, Some(vec![(0, 0)]));
+    assert_eq!(error("prod>n>k").slot, Some(vec![(0, 0)]));
+}
