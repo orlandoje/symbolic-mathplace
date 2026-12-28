@@ -1,0 +1,121 @@
+//! The toolbar: a button per command of each group.
+
+use std::rc::Rc;
+
+use gpui::{Context, MouseButton, MouseDownEvent, Window, canvas, div, prelude::*, px, rgb};
+
+use super::View;
+use super::paint::preview_canvas;
+use super::theme::*;
+use crate::{
+    commands::{self},
+    i18n::{CommandId, Msg},
+};
+
+impl View {
+    /// The toolbar: a button per command of each group, groups set apart by a rule.
+    pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if !self.toolbars {
+            return None;
+        }
+        let font = self.font;
+        let mut bar = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(2.0))
+            .h(px(TOOLBAR_HEIGHT))
+            .px(px(8.0))
+            .bg(rgb(MANTLE))
+            .border_b_1()
+            .border_color(rgb(SURFACE0));
+        for (g, group) in commands::GROUPS.into_iter().enumerate() {
+            if g > 0 {
+                bar = bar.child(div().w(px(1.0)).h(px(24.0)).mx(px(6.0)).bg(rgb(SURFACE2)));
+            }
+            for command in commands::toolbar(group) {
+                let preview = command.preview().map(|row| {
+                    Rc::new(commands::preview_layout(
+                        &self.engine,
+                        &row,
+                        PREVIEW_SIZE,
+                        BUTTON_HEIGHT - 12.0,
+                    ))
+                });
+                let action = command.button_action();
+                let is_matrix = command.id == CommandId::Matrix;
+                let tip = Msg::Tooltip {
+                    name: command.name(),
+                    hint: command.hint.into(),
+                }
+                .text();
+                let button = div()
+                    .id(("tool", command.id as usize))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(BUTTON_HEIGHT))
+                    .rounded(px(6.0))
+                    .text_color(rgb(TEXT))
+                    .cursor_pointer()
+                    .hover(|b| b.bg(rgb(SURFACE0)))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                            // The formula waits while the palette is open.
+                            if view.palette.is_none() {
+                                view.run(action, cx);
+                            }
+                            // The formula keeps the keys.
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    );
+                // The matrix size picker opens under its button, so the button says where it is.
+                let button = if is_matrix {
+                    let view = cx.entity();
+                    button.relative().child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, _, cx| {
+                                view.update(cx, |view, _| view.matrix_anchor = bounds);
+                            },
+                        )
+                        .absolute()
+                        .size_full(),
+                    )
+                } else {
+                    button
+                };
+                bar = bar.child(match preview {
+                    // Templates and symbols show what they make.
+                    Some(_) => button
+                        .w(px(BUTTON_WIDTH))
+                        .child(preview_canvas(preview, font).size_full()),
+                    // Actions are named.
+                    None => button.px(px(10.0)).child(command.name()),
+                });
+            }
+        }
+        Some(bar)
+    }
+}
+
+/// A tooltip with one line of text.
+struct Tip(String);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.0))
+            .py(px(4.0))
+            .bg(rgb(MANTLE))
+            .border_1()
+            .border_color(rgb(SURFACE2))
+            .rounded(px(4.0))
+            .text_color(rgb(TEXT))
+            .text_sm()
+            .child(self.0.clone())
+    }
+}

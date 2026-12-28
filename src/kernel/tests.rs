@@ -1,6 +1,8 @@
-use serde_json::json;
+use serde_json::{Value, json};
 
+use super::answer::*;
 use super::*;
+use crate::model::Node;
 use crate::{editor::Editor, meaning};
 
 fn s(text: &str) -> Value {
@@ -220,7 +222,7 @@ fn the_engine_sums_and_takes_limits() {
 #[ignore = "needs an activated Wolfram Engine"]
 fn the_engine_works_with_matrices() {
     // det of [[1,2],[3,4]] is -2; the inverse of [[1,2],[3,4]] is a matrix; a product too.
-    let mut run =
+    let run =
         |expression: &str| evaluate(expression).unwrap_or_else(|e| panic!("{expression}: {e}"));
     assert_eq!(
         run("Det[List[List[1, 2], List[3, 4]]]"),
