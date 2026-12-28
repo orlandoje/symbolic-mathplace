@@ -35,6 +35,9 @@ const BLUE: u32 = 0x89b4fa;
 /// Commands shown at once in the palette.
 const PALETTE_ROWS: usize = 5;
 const ROW_HEIGHT: f32 = 36.0;
+const TOOLBAR_HEIGHT: f32 = 48.0;
+const BUTTON_HEIGHT: f32 = 36.0;
+const BUTTON_WIDTH: f32 = 44.0;
 /// The box with a full list: the query row, five rows and the padding.
 const PALETTE_HEIGHT: f32 = 240.0;
 const PREVIEW_WIDTH: f32 = 64.0;
@@ -59,6 +62,7 @@ pub struct View {
     drag_from: Option<Caret>,
     evaluation: Evaluation,
     palette: Option<Palette>,
+    toolbars: bool,
     /// Whether an engine process is at work, even for a formula since changed.
     busy: bool,
     /// Counts changes, so that a late answer to an old formula is dropped.
@@ -75,6 +79,7 @@ impl View {
             drag_from: None,
             evaluation: Evaluation::None,
             palette: None,
+            toolbars: true,
             busy: false,
             version: 0,
         }
@@ -155,6 +160,77 @@ impl View {
         }
     }
 
+    /// The toolbar: a button per command of each group, groups set apart by a rule.
+    fn toolbar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        if !self.toolbars {
+            return None;
+        }
+        let font = self.font;
+        let mut bar = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(2.0))
+            .h(px(TOOLBAR_HEIGHT))
+            .px(px(8.0))
+            .bg(rgb(MANTLE))
+            .border_b_1()
+            .border_color(rgb(SURFACE0));
+        for (g, group) in commands::GROUPS.into_iter().enumerate() {
+            if g > 0 {
+                bar = bar.child(div().w(px(1.0)).h(px(24.0)).mx(px(6.0)).bg(rgb(SURFACE2)));
+            }
+            for command in commands::toolbar(group) {
+                let preview = command.preview().map(|row| {
+                    Rc::new(commands::preview_layout(
+                        &self.engine,
+                        &row,
+                        PREVIEW_SIZE,
+                        BUTTON_HEIGHT - 12.0,
+                    ))
+                });
+                let action = command.action;
+                let tip = Msg::Tooltip {
+                    name: command.name(),
+                    hint: command.hint.into(),
+                }
+                .text();
+                let button = div()
+                    .id(("tool", command.id as usize))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .h(px(BUTTON_HEIGHT))
+                    .rounded(px(6.0))
+                    .text_color(rgb(TEXT))
+                    .cursor_pointer()
+                    .hover(|b| b.bg(rgb(SURFACE0)))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                            // The formula waits while the palette is open.
+                            if view.palette.is_none() {
+                                view.run(action, cx);
+                            }
+                            // The formula keeps the keys.
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    );
+                bar = bar.child(match preview {
+                    // Templates and symbols show what they make.
+                    Some(_) => button
+                        .w(px(BUTTON_WIDTH))
+                        .child(preview_canvas(preview, font).size_full()),
+                    // Actions are named.
+                    None => button.px(px(10.0)).child(command.name()),
+                });
+            }
+        }
+        Some(bar)
+    }
+
     /// A click on a palette row.
     fn palette_choose(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(palette) = self.palette.as_mut() else {
@@ -223,25 +299,7 @@ impl View {
                             }),
                         )
                         .child(div().flex_1().child(command.name()))
-                        .child(
-                            canvas(
-                                |_, _, _| (),
-                                move |bounds, _, window, _| {
-                                    if let Some(layout) = &preview {
-                                        // Centered in its box, on the middle of its height.
-                                        let origin = point(
-                                            bounds.center().x - px(layout.width / 2.0),
-                                            bounds.center().y
-                                                + px((layout.ascent - layout.descent) / 2.0),
-                                        );
-                                        paint_formula(layout, origin, font, window);
-                                    }
-                                },
-                            )
-                            .w(px(PREVIEW_WIDTH))
-                            .h_full()
-                            .flex_none(),
-                        )
+                        .child(preview_canvas(preview, font).w(px(PREVIEW_WIDTH)))
                         .child(div().text_color(rgb(SUBTEXT)).child(command.hint))
                         .into_any_element()
                 })
@@ -310,6 +368,9 @@ impl View {
     fn run(&mut self, action: Action, cx: &mut Context<Self>) {
         if action == Action::Evaluate {
             self.evaluate(cx);
+        } else if action == Action::ToggleToolbars {
+            self.toolbars = !self.toolbars;
+            cx.notify();
         } else {
             self.edit(|editor| {
                 commands::apply(editor, action);
@@ -396,6 +457,7 @@ impl Render for View {
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key_down))
             .children(framed.then(|| chrome::title_bar(&Msg::AppName.text())))
+            .children(self.toolbar(cx))
             .child(
                 canvas(
                     |_, _, _| (),
@@ -612,4 +674,41 @@ fn palette_query(view: Entity<View>, query: String, cursor: usize) -> impl IntoE
     )
     .flex_1()
     .h(px(22.0))
+}
+
+/// A small formula centered in its box; empty when there is none.
+fn preview_canvas(layout: Option<Rc<Layout>>, font: FontId) -> gpui::Canvas<()> {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            if let Some(layout) = &layout {
+                // Centered in its box, on the middle of its height.
+                let origin = point(
+                    bounds.center().x - px(layout.width / 2.0),
+                    bounds.center().y + px((layout.ascent - layout.descent) / 2.0),
+                );
+                paint_formula(layout, origin, font, window);
+            }
+        },
+    )
+    .h_full()
+    .flex_none()
+}
+
+/// A tooltip with one line of text.
+struct Tip(String);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.0))
+            .py(px(4.0))
+            .bg(rgb(MANTLE))
+            .border_1()
+            .border_color(rgb(SURFACE2))
+            .rounded(px(4.0))
+            .text_color(rgb(TEXT))
+            .text_sm()
+            .child(self.0.clone())
+    }
 }

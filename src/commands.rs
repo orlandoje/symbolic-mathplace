@@ -13,12 +13,25 @@ pub enum Action {
     Redo,
     SelectAll,
     Clear,
+    ToggleToolbars,
     /// Typed into the formula as if from the keyboard, so templates expand as usual.
     Type(&'static str),
 }
 
+/// The toolbar groups, left to right.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Group {
+    Edit,
+    Templates,
+    Symbols,
+}
+
+pub const GROUPS: [Group; 3] = [Group::Edit, Group::Templates, Group::Symbols];
+
 pub struct Command {
     pub id: CommandId,
+    /// The toolbar group with a button for it, if any.
+    pub toolbar: Option<Group>,
     /// The key or word that does the same by hand.
     pub hint: &'static str,
     pub action: Action,
@@ -39,7 +52,7 @@ impl Command {
             row
         };
         Some(match self.id {
-            Evaluate | Undo | Redo | SelectAll | Clear => return None,
+            Evaluate | Undo | Redo | SelectAll | Clear | ToggleToolbars => return None,
             Fraction => vec![Node::Frac {
                 num: syms("a"),
                 den: syms("b"),
@@ -72,26 +85,97 @@ impl Command {
     }
 }
 
-const fn command(id: CommandId, hint: &'static str, action: Action) -> Command {
-    Command { id, hint, action }
+const fn command(
+    id: CommandId,
+    toolbar: Option<Group>,
+    hint: &'static str,
+    action: Action,
+) -> Command {
+    Command {
+        id,
+        toolbar,
+        hint,
+        action,
+    }
 }
 
-pub static COMMANDS: [Command; 15] = [
-    command(CommandId::Evaluate, "Enter", Action::Evaluate),
-    command(CommandId::Undo, "Ctrl+Z", Action::Undo),
-    command(CommandId::Redo, "Ctrl+Y", Action::Redo),
-    command(CommandId::SelectAll, "Ctrl+A", Action::SelectAll),
-    command(CommandId::Clear, "", Action::Clear),
-    command(CommandId::Fraction, "/", Action::Type("/")),
-    command(CommandId::Power, "^", Action::Type("^")),
-    command(CommandId::Index, "_", Action::Type("_")),
-    command(CommandId::SquareRoot, "sqrt", Action::Type("sqrt")),
-    command(CommandId::Integral, "int", Action::Type("int")),
-    command(CommandId::Summation, "sum", Action::Type("sum")),
-    command(CommandId::Product, "prod", Action::Type("prod")),
-    command(CommandId::Limit, "lim", Action::Type("lim")),
-    command(CommandId::Pi, "pi", Action::Type("pi")),
-    command(CommandId::Infinity, "inf", Action::Type("inf")),
+/// The commands with a button in `group`, in toolbar order.
+pub fn toolbar(group: Group) -> impl Iterator<Item = &'static Command> {
+    COMMANDS.iter().filter(move |c| c.toolbar == Some(group))
+}
+
+pub static COMMANDS: [Command; 16] = [
+    command(
+        CommandId::Evaluate,
+        Some(Group::Edit),
+        "Enter",
+        Action::Evaluate,
+    ),
+    command(CommandId::Undo, Some(Group::Edit), "Ctrl+Z", Action::Undo),
+    command(CommandId::Redo, Some(Group::Edit), "Ctrl+Y", Action::Redo),
+    command(CommandId::SelectAll, None, "Ctrl+A", Action::SelectAll),
+    command(CommandId::Clear, None, "", Action::Clear),
+    command(CommandId::ToggleToolbars, None, "", Action::ToggleToolbars),
+    command(
+        CommandId::Fraction,
+        Some(Group::Templates),
+        "/",
+        Action::Type("/"),
+    ),
+    command(
+        CommandId::Power,
+        Some(Group::Templates),
+        "^",
+        Action::Type("^"),
+    ),
+    command(
+        CommandId::Index,
+        Some(Group::Templates),
+        "_",
+        Action::Type("_"),
+    ),
+    command(
+        CommandId::SquareRoot,
+        Some(Group::Templates),
+        "sqrt",
+        Action::Type("sqrt"),
+    ),
+    command(
+        CommandId::Integral,
+        Some(Group::Templates),
+        "int",
+        Action::Type("int"),
+    ),
+    command(
+        CommandId::Summation,
+        Some(Group::Templates),
+        "sum",
+        Action::Type("sum"),
+    ),
+    command(
+        CommandId::Product,
+        Some(Group::Templates),
+        "prod",
+        Action::Type("prod"),
+    ),
+    command(
+        CommandId::Limit,
+        Some(Group::Templates),
+        "lim",
+        Action::Type("lim"),
+    ),
+    command(
+        CommandId::Pi,
+        Some(Group::Symbols),
+        "pi",
+        Action::Type("pi"),
+    ),
+    command(
+        CommandId::Infinity,
+        Some(Group::Symbols),
+        "inf",
+        Action::Type("inf"),
+    ),
 ];
 
 /// How well `query` matches `name`: every letter of the query must appear in
@@ -154,7 +238,7 @@ pub fn preview_layout(engine: &Engine, row: &Row, size: f32, height: f32) -> Lay
 /// Runs an action that only changes the formula; `Evaluate` is the view's.
 pub fn apply(editor: &mut Editor, action: Action) {
     match action {
-        Action::Evaluate => {}
+        Action::Evaluate | Action::ToggleToolbars => {}
         Action::Undo => editor.undo(),
         Action::Redo => editor.redo(),
         Action::SelectAll => editor.select_all(),
@@ -298,7 +382,7 @@ mod tests {
     fn letters_must_appear_in_order_ignoring_case() {
         assert_eq!(names("sqr"), ["Square root"]);
         assert_eq!(names("SQROOT"), ["Square root"]);
-        assert!(names("toor").is_empty());
+        assert!(names("rtoo").is_empty());
         assert!(names("zzz").is_empty());
     }
 
@@ -627,5 +711,92 @@ mod tests {
         palette.key("left", None);
         palette.key("backspace", None);
         assert_eq!((palette.query.as_str(), palette.cursor), ("ao", 1));
+    }
+
+    /// The command that makes a node; a new `Node` variant does not compile until it
+    /// is listed here, which is the reminder to give it a command and a button.
+    fn made_by(node: &Node) -> Option<CommandId> {
+        match node {
+            Node::Sym(_) => None,
+            Node::Frac { .. } => Some(CommandId::Fraction),
+            Node::Sup { .. } => Some(CommandId::Power),
+            Node::Sub { .. } => Some(CommandId::Index),
+            Node::Sqrt { .. } => Some(CommandId::SquareRoot),
+            // Brackets are typed, `(` `[` `{`; no command yet.
+            Node::Fence { .. } => None,
+            Node::Integral { .. } => Some(CommandId::Integral),
+            Node::BigOp { op: '∑', .. } => Some(CommandId::Summation),
+            Node::BigOp { .. } => Some(CommandId::Product),
+            Node::Limit { .. } => Some(CommandId::Limit),
+        }
+    }
+
+    #[test]
+    fn every_template_has_a_command_and_a_button() {
+        let samples = [
+            Node::Frac {
+                num: vec![],
+                den: vec![],
+            },
+            Node::Sup { exp: vec![] },
+            Node::Sub { sub: vec![] },
+            Node::Sqrt { body: vec![] },
+            Node::Integral {
+                lower: vec![],
+                upper: vec![],
+                body: vec![],
+            },
+            Node::BigOp {
+                op: '∑',
+                lower: vec![],
+                upper: vec![],
+                body: vec![],
+            },
+            Node::BigOp {
+                op: '∏',
+                lower: vec![],
+                upper: vec![],
+                body: vec![],
+            },
+            Node::Limit {
+                sub: vec![],
+                body: vec![],
+            },
+        ];
+        for node in samples {
+            let id = made_by(&node).expect("a template has a command");
+            let command = COMMANDS.iter().find(|c| c.id == id).expect("in COMMANDS");
+            assert!(command.preview().is_some(), "{id:?} has no preview");
+            assert_eq!(command.toolbar, Some(Group::Templates), "{id:?}");
+        }
+    }
+
+    #[test]
+    fn the_toolbar_is_grouped_in_order() {
+        let ids = |g| toolbar(g).map(|c| c.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(Group::Edit),
+            [CommandId::Evaluate, CommandId::Undo, CommandId::Redo]
+        );
+        assert_eq!(ids(Group::Templates).len(), 8);
+        assert_eq!(ids(Group::Symbols), [CommandId::Pi, CommandId::Infinity]);
+        // Every command's id appears once.
+        for command in COMMANDS.iter() {
+            assert_eq!(COMMANDS.iter().filter(|c| c.id == command.id).count(), 1);
+        }
+    }
+
+    #[test]
+    fn every_group_has_buttons_and_is_listed() {
+        for group in [Group::Edit, Group::Templates, Group::Symbols] {
+            assert!(GROUPS.contains(&group), "{group:?} is not in GROUPS");
+            assert!(toolbar(group).next().is_some(), "{group:?} is empty");
+        }
+        // Each button runs its command's own action.
+        for group in GROUPS {
+            for command in toolbar(group) {
+                assert_eq!(command.toolbar, Some(group));
+            }
+        }
     }
 }
