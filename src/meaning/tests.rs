@@ -352,3 +352,23 @@ fn greek_variables_work_in_every_place() {
     let vector = Node::Vector { body: syms("α") };
     assert_eq!(reads(vector), "mpVec[945]");
 }
+
+#[test]
+fn subscripted_names() {
+    assert_eq!(means("a_0"), "Subscript[a, \"\\:0030\"]");
+    assert_eq!(
+        means("2f_x,y"),
+        "Times[2, Subscript[f, \"\\:0078\\:002c\\:0079\"]]"
+    );
+    assert_eq!(means("e_1>^2"), "Power[Subscript[e, \"\\:0031\"], 2]");
+    assert_eq!(means("log_2>x"), "Log[2, x]");
+    assert_eq!(error("a_1+1").message, Msg::SubscriptContents);
+}
+
+#[test]
+fn subscripted_names_under_operators() {
+    let a1 = "Subscript[a, \"\\:0031\"]";
+    assert_eq!(means("inta_1>da_1"), format!("Integrate[{a1}, {a1}]"));
+    assert_eq!(means("d/da_1>>a"), format!("D[a, {{{a1}, 1}}]"));
+    assert_eq!(means("suma_1>=1>2>k"), format!("Sum[k, {{{a1}, 1, 2}}]"));
+}

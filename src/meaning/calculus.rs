@@ -1,7 +1,7 @@
 //! Derivatives, integrals, sums, products and limits.
 
+use super::names::name_at;
 use super::*;
-use crate::symbols::is_variable;
 
 impl Parser<'_> {
     pub(super) fn differentiate(&mut self, index: usize, d: Derivative) -> Result<String> {
@@ -14,7 +14,7 @@ impl Parser<'_> {
         } else {
             return fail(Msg::NothingToDifferentiate);
         };
-        let variable = variable(d.variable);
+        let variable = d.variable;
         let order = d.order;
         Ok(format!("D[{operand}, {{{variable}, {order}}}]"))
     }
@@ -34,18 +34,19 @@ impl Parser<'_> {
             });
         }
         let at = child.row.iter().position(|n| *n == Node::Sym(separator));
-        let letter = match (at, child.row.first()) {
-            (Some(1), Some(&Node::Sym(c))) if is_variable(c) && c != 'e' && c != 'i' => c,
+        let name = match (at, name_at(child.row, 0)) {
+            (Some(at), Some((name, length))) if at == length => name,
             _ => return fail(Msg::BadBound(separator)),
         };
-        if child.row.len() < 3 {
+        let start = at.map_or(0, |at| at + 1);
+        if child.row.len() == start {
             return Err(Error {
                 message: Msg::SomethingMissing,
                 slot: Some(child.path),
             });
         }
-        let value = Parser::new(child.row, child.path.clone(), 2, child.row.len()).all()?;
-        Ok((variable(letter), value))
+        let value = Parser::new(child.row, child.path.clone(), start, child.row.len()).all()?;
+        Ok((name, value))
     }
 
     pub(super) fn big_op(&mut self, index: usize, op: char) -> Result<String> {
@@ -87,7 +88,6 @@ impl Parser<'_> {
         } else {
             return no_differential();
         };
-        let variable = self::variable(variable);
         if lower.is_empty() && upper.is_empty() {
             return Ok(format!("Integrate[{integrand}, {variable}]"));
         }
@@ -100,15 +100,16 @@ impl Parser<'_> {
 }
 
 /// A trailing `dx`: the variable and where the integrand ends.
-pub(super) fn differential(row: &Row) -> Option<(char, usize)> {
-    match row[..] {
-        [.., Node::Sym('d'), Node::Sym(v)] if is_variable(v) => Some((v, row.len() - 2)),
-        _ => None,
-    }
+pub(super) fn differential(row: &Row) -> Option<(String, usize)> {
+    [2, 3].into_iter().find_map(|taken| {
+        let end = row.len().checked_sub(taken)?;
+        let (name, length) = name_at(row, end + 1)?;
+        (row[end] == Node::Sym('d') && length == taken - 1).then_some((name, end))
+    })
 }
 
 pub(super) struct Derivative {
-    variable: char,
+    variable: String,
     order: u32,
     /// Where the operand starts in the numerator, if it is written there.
     operand_start: usize,
@@ -126,12 +127,16 @@ pub(super) fn derivative(num: &Row, den: &Row) -> Result<Option<Derivative>> {
             .try_fold(0u32, |total, digit| Some(total.checked_mul(10)? + digit?)),
         _ => None,
     };
-    let (Some(Node::Sym('d' | '∂')), [Node::Sym('d' | '∂'), Node::Sym(variable), rest @ ..]) =
-        (num.first(), &den[..])
+    let (Some(Node::Sym('d' | '∂')), Some(Node::Sym('d' | '∂'))) = (num.first(), den.first())
     else {
         return Ok(None);
     };
-    if !is_variable(*variable) || rest.len() > 1 {
+    let Some((variable, length)) = name_at(den, 1) else {
+        return Ok(None);
+    };
+    // `e` and `i` alone are constants; `name_at` has refused them.
+    let rest = &den[1 + length..];
+    if rest.len() > 1 {
         return Ok(None);
     }
     // An empty order is an empty slot, which reading it as a fraction reports.
@@ -151,7 +156,7 @@ pub(super) fn derivative(num: &Row, den: &Row) -> Result<Option<Derivative>> {
         return fail(Msg::OrdersDoNotMatch);
     }
     Ok(Some(Derivative {
-        variable: *variable,
+        variable,
         order: above.unwrap_or(1),
         operand_start: 1 + usize::from(above.is_some()),
     }))

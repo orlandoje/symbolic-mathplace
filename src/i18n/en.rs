@@ -29,7 +29,7 @@ pub(super) fn en(msg: &Msg) -> String {
         UnexpectedTemplate => "Unexpected template".into(),
         UnexpectedInList => "Unexpected symbol in a list".into(),
         NotSupportedYet(c) => format!("“{c}” is not supported yet"),
-        SubscriptedVariables => "Subscripted variables are not supported yet".into(),
+        SubscriptContents => "A name's subscript holds letters, digits and commas".into(),
         PowerHasNoBase => "A power has no base".into(),
         SubscriptNotHere => "A subscript is not supported here".into(),
         NotANumber(text) => format!("“{text}” is not a number"),

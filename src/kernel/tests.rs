@@ -417,3 +417,19 @@ fn symbols_evaluate() {
         evaluate(&meaning::expression(&square).unwrap()).unwrap()
     );
 }
+
+#[test]
+#[ignore = "needs Wolfram Engine"]
+fn subscripted_names_come_back_as_subscripts() {
+    let row = vec![
+        Node::Sym('f'),
+        Node::Sub { sub: syms("x,y") },
+        Node::Sym('+'),
+        Node::Sym('f'),
+        Node::Sub { sub: syms("x,y") },
+    ];
+    let answer = evaluate(&meaning::expression(&row).unwrap()).unwrap();
+    let mut expected = syms("2");
+    expected.extend([Node::Sym('f'), Node::Sub { sub: syms("x,y") }]);
+    assert_eq!(answer, Answer::Formula(expected));
+}

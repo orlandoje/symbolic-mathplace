@@ -40,7 +40,7 @@ pub enum Msg {
     UnexpectedTemplate,
     UnexpectedInList,
     NotSupportedYet(char),
-    SubscriptedVariables,
+    SubscriptContents,
     PowerHasNoBase,
     SubscriptNotHere,
     NotANumber(String),

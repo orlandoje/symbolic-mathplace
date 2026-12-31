@@ -152,6 +152,8 @@ impl<'a> Parser<'a> {
     }
 }
 
+pub(crate) use names::name_at;
+
 fn variable(c: char) -> String {
     // These capitals already mean something to Wolfram.
     if !c.is_ascii() {
@@ -227,5 +229,6 @@ fn join(head: &str, mut values: Vec<String>) -> String {
 mod arithmetic;
 mod calculus;
 mod functions;
+mod names;
 #[cfg(test)]
 mod tests;
