@@ -1,4 +1,5 @@
-//! The mouse over the formula: clicks, drags, and the buttons around a matrix.
+//! The mouse over what can be edited, the formula and the variables' fields: clicks,
+//! drags, and the buttons around a matrix.
 
 use std::rc::Rc;
 
@@ -8,102 +9,115 @@ use gpui::{
 };
 
 use super::View;
-use crate::layout::Layout;
+use crate::{layout::Layout, variables::Field};
 
-pub(super) fn listen(
-    view: &Entity<View>,
-    layout: Rc<Layout>,
-    origin: Point<Pixels>,
-    bounds: Bounds<Pixels>,
-    window: &mut Window,
-) {
-    let handle_layout = layout.clone();
-    let handle_layout_for_move = layout.clone();
-    let hit = move |position: Point<Pixels>| {
+/// A place that is edited like the formula.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Area {
+    Formula,
+    Field(usize, Field),
+}
+
+/// An area as it was painted, to find what the mouse is on.
+pub(super) struct Surface {
+    pub area: Area,
+    pub layout: Rc<Layout>,
+    /// Where the layout's baseline origin is in the window.
+    pub origin: Point<Pixels>,
+    pub bounds: Bounds<Pixels>,
+    /// The pointer as this painting saw it.
+    pub pointer: Option<Point<Pixels>>,
+}
+
+pub(super) fn listen(view: &Entity<View>, surface: Surface, window: &mut Window) {
+    let Surface {
+        area,
+        layout,
+        origin,
+        bounds,
+        pointer: painted,
+    } = surface;
+    // Only the part that is scrolled into view takes the mouse.
+    let visible = bounds.intersect(&window.content_mask().bounds);
+    let local = move |position: Point<Pixels>| {
         let local = position - origin;
-        layout.hit(local.x.into(), local.y.into())
+        (f32::from(local.x), f32::from(local.y))
     };
     let down = view.clone();
-    let hit_down = hit.clone();
+    let clicked = layout.clone();
     window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
         if phase != DispatchPhase::Bubble
             || event.button != MouseButton::Left
-            || !bounds.contains(&event.position)
+            || !visible.contains(&event.position)
         {
             return;
         }
+        let (x, y) = local(event.position);
         // The row and column buttons beside a matrix come first.
-        let local = event.position - origin;
-        let (x, y) = (f32::from(local.x), f32::from(local.y));
-        let caret_matrix = down.read(cx).editor.matrix_at_caret().map(|(at, _, _)| at);
-        let pressed = handle_layout
-            .active_handles(caret_matrix.as_ref(), Some((x, y)))
+        let state = down.read(cx);
+        let editor = state.editor_in(area);
+        let caret_matrix = editor.and_then(|e| e.matrix_at_caret().map(|(at, _, _)| at));
+        // A field shows its buttons only while it has the caret.
+        let pressed = (area == Area::Formula || editor.is_some())
+            .then(|| clicked.active_handles(caret_matrix.as_ref(), Some((x, y))))
             .into_iter()
+            .flatten()
             .find(|(_, h)| x >= h.x && x <= h.x + h.size && y >= h.y && y <= h.y + h.size);
-        if let Some((at, handle)) = pressed {
-            down.update(cx, |view, cx| {
-                if view.palette.is_none() && view.matrix_picker.is_none() {
-                    view.variables.unfocus();
-                    view.edit(|editor| editor.matrix_op(&at, handle.op));
-                    view.drag_from = None;
-                    cx.notify();
-                }
-            });
-            cx.stop_propagation();
+        let caret = clicked.hit(x, y);
+        if pressed.is_none() && caret.is_none() {
             return;
         }
-        let Some(caret) = hit_down(event.position) else {
-            return;
-        };
         down.update(cx, |view, cx| {
-            // The palette closes itself (see its backdrop); the formula waits.
-            if view.palette.is_some() {
+            // The palette and the picker close themselves; what is under them waits.
+            if view.palette.is_some() || view.matrix_picker.is_some() {
                 return;
             }
-            view.variables.unfocus();
-            view.drag_from = Some(caret.clone());
-            view.editor.click(caret);
+            if let Some((at, handle)) = pressed {
+                view.edit_area(area, |editor| editor.matrix_op(&at, handle.op));
+                view.drag_from = None;
+            } else if let Some(caret) = caret {
+                view.drag_from = Some((area, caret.clone()));
+                view.edit_area(area, |editor| {
+                    editor.click(caret);
+                    true
+                });
+            }
             cx.notify();
         });
+        cx.stop_propagation();
     });
     let moved = view.clone();
-    let moved_layout = handle_layout_for_move;
-    let has_matrices = !moved_layout.matrices.is_empty();
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
         if phase != DispatchPhase::Bubble {
             return;
         }
         // The buttons around a matrix follow the pointer.
+        let near = |p: Option<Point<Pixels>>| {
+            let p = p.filter(|p| visible.contains(p)).map(local);
+            layout
+                .matrices
+                .iter()
+                .map(|m| p.is_some_and(|(x, y)| m.is_near(x, y)))
+                .collect::<Vec<_>>()
+        };
+        let changed = near(painted) != near(Some(event.position));
+        let (x, y) = local(event.position);
+        let dragged = (event.pressed_button == Some(MouseButton::Left))
+            .then(|| layout.hit(x, y))
+            .flatten();
         moved.update(cx, |view, cx| {
-            let near = |p: Option<Point<Pixels>>| {
-                moved_layout
-                    .matrices
-                    .iter()
-                    .map(|m| {
-                        p.is_some_and(|p| {
-                            let local = p - origin;
-                            m.is_near(f32::from(local.x), f32::from(local.y))
-                        })
-                    })
-                    .collect::<Vec<_>>()
-            };
-            let changed = has_matrices && near(view.mouse) != near(Some(event.position));
             view.mouse = Some(event.position);
             if changed {
                 cx.notify();
             }
-        });
-        if event.pressed_button != Some(MouseButton::Left) {
-            return;
-        }
-        let Some(to) = hit(event.position) else {
-            return;
-        };
-        moved.update(cx, |view, cx| {
-            // A drag that began in a variable's field stays there.
-            let in_formula = view.variables.focus().is_none();
-            if let Some(from) = view.drag_from.as_ref().filter(|_| in_formula) {
-                view.editor.drag(from, &to);
+            // A drag stays in the area where it began.
+            let from = view.drag_from.as_ref().filter(|(began, _)| *began == area);
+            if let (Some((_, from)), Some(to)) = (from, dragged) {
+                let from = from.clone();
+                view.edit_area(area, |editor| {
+                    editor.drag(&from, &to);
+                    true
+                });
                 cx.notify();
             }
         });

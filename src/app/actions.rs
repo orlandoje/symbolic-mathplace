@@ -2,7 +2,7 @@
 
 use gpui::Context;
 
-use super::{Evaluation, View};
+use super::{Evaluation, View, mouse::Area};
 use crate::{
     commands::{self, Action, MatrixPicker, Outcome, Panel},
     editor::Editor,
@@ -31,6 +31,27 @@ impl View {
             self.variables.unfocus();
             self.edit(change)
         }
+    }
+
+    /// The editor in `area`, while it has the caret.
+    pub(super) fn editor_in(&self, area: Area) -> Option<&Editor> {
+        match area {
+            Area::Formula => (!self.variables.is_active()).then_some(&self.editor),
+            Area::Field(row, field) => self
+                .variables
+                .focus()
+                .filter(|f| f.row == row && f.field == field)
+                .map(|f| &f.editor),
+        }
+    }
+
+    /// Gives `area` the caret and changes what is there.
+    pub(super) fn edit_area(&mut self, area: Area, change: impl FnOnce(&mut Editor) -> bool) {
+        match area {
+            Area::Formula => self.variables.unfocus(),
+            Area::Field(row, field) => self.variables.focus_on(row, field),
+        }
+        self.edit_focused(change);
     }
 
     /// Changes the variables; a result was computed with their values as they were.

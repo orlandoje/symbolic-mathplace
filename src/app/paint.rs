@@ -8,6 +8,7 @@ use gpui::{
 };
 
 use super::View;
+use super::mouse::{self, Area, Surface};
 use super::theme::*;
 use crate::{
     editor::MatrixOp,
@@ -22,18 +23,7 @@ pub(super) fn paint(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let state = view.read(cx);
-    let font = state.font;
-    let editor = &state.editor;
-    // While the variables panel is being worked in, the formula shows no caret.
-    let focused = !state.variables.is_active();
-    let selection = editor
-        .selection()
-        .filter(|_| focused)
-        .and_then(|range| layout.selection_box(&editor.caret.path, range));
-    let caret = focused.then(|| layout.caret_line(&editor.caret)).flatten();
-    let caret_matrix = editor.matrix_at_caret().map(|(at, _, _)| at);
-    let mouse = state.mouse;
+    let font = view.read(cx).font;
     // The formula and its result are centered together.
     let below = result.as_ref().map_or(0.0, |r| GAP + r.ascent + r.descent);
     let height = layout.ascent + layout.descent + below;
@@ -44,8 +34,6 @@ pub(super) fn paint(
         top + px(layout.ascent),
     );
 
-    paint_selection(selection, origin, window);
-    paint_formula(&layout, origin, font, window);
     if let Some(result) = result {
         let line = px(layout.descent + GAP / 2.0);
         let divider = Bounds::new(
@@ -59,19 +47,56 @@ pub(super) fn paint(
         );
         paint_formula(&result, below, font, window);
     }
-    let pointer = mouse.map(|m| {
-        let local = m - origin;
-        (f32::from(local.x), f32::from(local.y))
+    paint_editable(view, Area::Formula, layout, origin, bounds, window, cx);
+}
+
+/// Paints what can be edited in `area`, with its selection, matrix buttons and caret,
+/// and takes the mouse over it.
+pub(super) fn paint_editable(
+    view: &Entity<View>,
+    area: Area,
+    layout: Rc<Layout>,
+    origin: Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let state = view.read(cx);
+    let (font, pointer) = (state.font, state.mouse);
+    let editor = state.editor_in(area);
+    let selection = editor.and_then(|e| {
+        let range = e.selection()?;
+        layout.selection_box(&e.caret.path, range)
     });
-    for (_, handle) in layout.active_handles(caret_matrix.as_ref(), pointer) {
-        paint_handle(&handle, origin, window);
+    let caret = editor.and_then(|e| layout.caret_line(&e.caret));
+    let caret_matrix = editor.and_then(|e| e.matrix_at_caret().map(|(at, _, _)| at));
+    // A field shows its buttons only while it has the caret.
+    let buttons = area == Area::Formula || editor.is_some();
+
+    paint_selection(selection, origin, window);
+    paint_formula(&layout, origin, font, window);
+    if buttons {
+        let local = pointer.map(|m| {
+            let local = m - origin;
+            (f32::from(local.x), f32::from(local.y))
+        });
+        for (_, handle) in layout.active_handles(caret_matrix.as_ref(), local) {
+            paint_handle(&handle, origin, window);
+        }
     }
     paint_caret(caret, origin, window);
-    super::mouse::listen(view, layout, origin, bounds, window);
+    let surface = Surface {
+        area,
+        layout,
+        origin,
+        bounds,
+        pointer,
+    };
+    mouse::listen(view, surface, window);
 }
 
 /// The highlight behind a selection, given as `Layout::selection_box` does.
-pub(super) fn paint_selection(
+fn paint_selection(
     selection: Option<(f32, f32, f32, f32)>,
     origin: Point<Pixels>,
     window: &mut Window,
@@ -86,11 +111,7 @@ pub(super) fn paint_selection(
 }
 
 /// The caret line, given as `Layout::caret_line` does.
-pub(super) fn paint_caret(
-    caret: Option<(f32, f32, f32)>,
-    origin: Point<Pixels>,
-    window: &mut Window,
-) {
+fn paint_caret(caret: Option<(f32, f32, f32)>, origin: Point<Pixels>, window: &mut Window) {
     if let Some((x, top, bottom)) = caret {
         let line = Bounds::new(
             origin + point(px(x - 1.0), px(top)),
@@ -101,7 +122,7 @@ pub(super) fn paint_caret(
 }
 
 /// A row or column button: a rounded square with a plus (add) or a minus (remove).
-pub(super) fn paint_handle(handle: &Handle, origin: Point<Pixels>, window: &mut Window) {
+fn paint_handle(handle: &Handle, origin: Point<Pixels>, window: &mut Window) {
     let at = |x: f32, y: f32| origin + point(px(x), px(y));
     let square = Bounds::new(
         at(handle.x, handle.y),

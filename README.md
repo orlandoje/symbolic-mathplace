@@ -35,7 +35,7 @@ Letters are single-letter variables written side by side to multiply; `e`, `i` a
 
 ## Variables
 
-The Variables panel, on the rail at the right, lists each `name := value` with a checkbox to switch it off. `name := value` in the formula line adds one or replaces its value. Values are live and may use other variables, in any order. A variable that a derivative, integral, sum, product or limit is about stays a symbol there. The panel has its own undo history, and variables last until the app closes.
+The Variables panel, on the rail at the right, lists each `name := value` with a switch to turn it off. `name := value` in the formula line adds one or replaces its value. Values are live and may use other variables, in any order. A variable that a derivative, integral, sum, product or limit is about stays a symbol there. The panel has its own undo history, and variables last until the app closes.
 
 The app runs `wolframscript`; set `WOLFRAM_SCRIPT` if it is not on the `PATH`.
 

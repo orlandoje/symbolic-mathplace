@@ -53,7 +53,7 @@ pub struct View {
     /// Said beside the result of the last evaluation.
     notice: Option<Msg>,
     /// Where the mouse button went down, while it is held.
-    drag_from: Option<Caret>,
+    drag_from: Option<(mouse::Area, Caret)>,
     evaluation: Evaluation,
     palette: Option<Palette>,
     toolbars: bool,
