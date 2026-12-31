@@ -25,13 +25,19 @@ impl Parser<'_> {
         }
     }
 
-    /// Factors written side by side, or joined with `*`.
+    /// Factors written side by side or joined with `*`, and what `·` and `×` join.
+    /// The right side of `·` or `×` ends at its first vector, so `a·b c` is `(a·b) c`.
     pub(super) fn term(&mut self) -> Result<String> {
         let mut factors = vec![self.factor()?];
         loop {
             if self.eat('*') {
-                let negative = self.sign();
-                factors.push(negate(negative, self.factor()?));
+                self.star(&mut factors)?;
+            } else if let Some(&Node::Sym(c @ ('·' | '×'))) = self.peek() {
+                self.pos += 1;
+                let left = join("Times", factors);
+                let head = if c == '·' { "mpDot" } else { "mpCross" };
+                let right = self.operand()?;
+                factors = vec![format!("{head}[{left}, {right}]")];
             } else if self.starts_factor() {
                 factors.push(self.factor()?);
             } else {
@@ -40,15 +46,55 @@ impl Parser<'_> {
         }
     }
 
+    /// What follows a `*`: ordinary multiplication, or a dot product between two vectors.
+    fn star(&mut self, factors: &mut Vec<String>) -> Result<()> {
+        if factors.iter().all(|f| scalar(f)) {
+            let negative = self.sign();
+            factors.push(negate(negative, self.factor()?));
+            return Ok(());
+        }
+        let left = join("Times", factors.clone());
+        let right = self.operand()?;
+        if scalar(&left) || scalar(&right) {
+            factors.push(right);
+        } else {
+            // With a matrix about, only the engine knows which sides are vectors.
+            let matrices = [&left, &right].iter().any(|v| v.contains("List[List["));
+            let head = if matrices { "mpStar" } else { "mpDot" };
+            *factors = vec![format!("{head}[{left}, {right}]")];
+        }
+        Ok(())
+    }
+
+    /// The right side of `·`, `×` or a `*` after a vector: any scalars and the vector after them.
+    fn operand(&mut self) -> Result<String> {
+        let negative = self.sign();
+        let mut factors = vec![self.factor()?];
+        while factors.last().is_some_and(|f| scalar(f)) {
+            if self.eat('*') {
+                let negative = self.sign();
+                factors.push(negate(negative, self.factor()?));
+            } else if self.starts_factor() {
+                factors.push(self.factor()?);
+            } else {
+                break;
+            }
+        }
+        Ok(negate(negative, join("Times", factors)))
+    }
+
     pub(super) fn starts_factor(&self) -> bool {
         !matches!(
             self.peek(),
-            None | Some(Node::Sym('+' | '-' | '=' | '<' | '>' | ',' | '*' | '!'))
+            None | Some(Node::Sym(
+                '+' | '-' | '=' | '<' | '>' | ',' | '*' | '!' | '·' | '×'
+            ))
         )
     }
 
     pub(super) fn factor(&mut self) -> Result<String> {
-        let is_matrix = matches!(self.peek(), Some(Node::Matrix { .. }));
+        // A one-column matrix is a vector, which has no matrix power.
+        let is_matrix = matches!(self.peek(), Some(Node::Matrix { cols, .. }) if *cols > 1);
         let value = self.primary()?;
         self.postfix(value, is_matrix)
     }
@@ -59,8 +105,11 @@ impl Parser<'_> {
         loop {
             if let Some(Node::Sup { .. }) = self.peek() {
                 let exponent = self.child(self.pos, 0).all()?;
-                let head = if is_matrix { "MatrixPower" } else { "Power" };
-                value = format!("{head}[{value}, {exponent}]");
+                value = if is_matrix {
+                    format!("MatrixPower[{value}, {exponent}]")
+                } else {
+                    call("Power", &[value, exponent])
+                };
                 self.pos += 1;
             } else if self.eat('!') {
                 value = format!("Factorial[{value}]");
@@ -92,26 +141,49 @@ impl Parser<'_> {
                 }
                 Ok(variable(*c))
             }
+            Node::Sym(c @ ('·' | '×')) => fail(Msg::Unexpected(*c)),
             Node::Sym(c) => fail(Msg::NotSupportedYet(*c)),
             Node::Frac { num, den } => match derivative(num, den)? {
                 Some(d) => self.differentiate(index, d),
                 None => {
                     let num = self.child(index, 0).all()?;
                     let den = self.child(index, 1).all()?;
-                    Ok(format!("Divide[{num}, {den}]"))
+                    Ok(call("Divide", &[num, den]))
                 }
             },
-            Node::Sqrt { .. } => Ok(format!("Sqrt[{}]", self.child(index, 0).all()?)),
+            Node::Sqrt { .. } => {
+                let body = not_vector(self.child(index, 0).all()?);
+                Ok(format!("Sqrt[{body}]"))
+            }
             Node::Root { .. } => {
                 let n = self.child(index, 0).all()?;
-                let body = self.child(index, 1).all()?;
+                let body = not_vector(self.child(index, 1).all()?);
                 Ok(format!("Power[{body}, Divide[1, {n}]]"))
             }
             Node::Fence { open: '{', .. } => {
                 let items = self.child(index, 0).list()?;
                 Ok(format!("List[{}]", items.join(", ")))
             }
+            Node::Fence { open: '|', .. } => {
+                let body = self.child(index, 0).all()?;
+                Ok(call("Abs", &[body]))
+            }
+            Node::Fence { open: '(', body } if body.contains(&Node::Sym(',')) => {
+                let items = self.child(index, 0).list()?;
+                Ok(format!("List[{}]", items.join(", ")))
+            }
             Node::Fence { .. } => self.child(index, 0).all(),
+            Node::Vector { body } => match body[..] {
+                [Node::Sym(c)] if c.is_ascii_alphabetic() => Ok(format!("mpVec[{}]", c as u32)),
+                [] => self.child(index, 0).all(),
+                _ => fail(Msg::VectorNeedsName),
+            },
+            Node::Matrix { cols: 1, cells } if cells.len() > 1 => {
+                let items: Result<Vec<String>> = (0..cells.len())
+                    .map(|i| self.child(index, i).all())
+                    .collect();
+                Ok(format!("List[{}]", items?.join(", ")))
+            }
             Node::Integral { .. } => self.integral(index),
             Node::BigOp { op, .. } => self.big_op(index, *op),
             Node::Limit { .. } => self.limit(index),

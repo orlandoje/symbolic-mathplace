@@ -27,11 +27,29 @@ pub(super) fn read(output: &str) -> Result<Answer, Msg> {
     if value == "timeout" {
         return Err(Msg::NoAnswerAfter(LIMIT));
     }
+    if value[0] == "error" {
+        return Err(refusal(value[1].as_str().unwrap_or_default()));
+    }
     let text = value[1].as_str().ok_or(Msg::UnreadableAnswer)?;
     Ok(match formula(&value[0]) {
         Some(row) => Answer::Formula(row),
         None => Answer::Text(text.to_string()),
     })
+}
+
+/// Why the vector operations refused, from the code they threw.
+fn refusal(code: &str) -> Msg {
+    match code {
+        "SideBySide" => Msg::VectorsSideBySide,
+        "NeedsVectors" => Msg::NeedsVectors,
+        "CrossNeedsThree" => Msg::CrossNeedsThree,
+        "VectorSizes" => Msg::VectorSizes,
+        "ProductSizes" => Msg::ProductSizes,
+        "NumberAndVector" => Msg::NumberAndVector,
+        "VectorPower" => Msg::VectorPower,
+        "DivideByVector" => Msg::DivideByVector,
+        _ => Msg::NotSupportedForVectors,
+    }
 }
 
 /// The text of a box that is a plain string.
@@ -63,6 +81,7 @@ pub(super) fn symbol(c: char) -> Option<Option<char>> {
         63310 => Some('i'),
         63308 => Some('d'),
         62754 => Some('→'),
+        62624 => Some('×'),
         62513 | 63449 => Some('='),
         // Spaces and invisible operators.
         32 | 0x2060..=0x2064 | 63341 => None,
@@ -100,6 +119,11 @@ pub(super) fn formula(value: &Value) -> Option<Row> {
             den: part(2)?,
         }],
         "sqrt" => vec![Node::Sqrt { body: part(1)? }],
+        "vec" => vec![Node::Vector { body: part(1)? }],
+        "abs" => vec![Node::Fence {
+            open: '|',
+            body: part(1)?,
+        }],
         "sup" => {
             let mut base = part(1)?;
             base.push(Node::Sup { exp: part(2)? });

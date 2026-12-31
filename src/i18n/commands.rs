@@ -29,4 +29,8 @@ pub enum CommandId {
     RemoveColumnRight,
     Pi,
     Infinity,
+    Vector,
+    AbsoluteValue,
+    DotProduct,
+    CrossProduct,
 }

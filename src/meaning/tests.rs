@@ -165,7 +165,7 @@ fn matrices_are_lists_of_rows() {
     // A matrix is a value like any other.
     assert_eq!(
         means("2mat1>2>3>4"),
-        "Times[2, List[List[1, 2], List[3, 4]]]"
+        "mpTimes[2, List[List[1, 2], List[3, 4]]]"
     );
 }
 
@@ -199,4 +199,91 @@ fn an_nth_root_is_the_principal_root() {
     // An empty slot moves the caret there.
     assert_eq!(error("root3").slot, Some(vec![(0, 1)]));
     assert_eq!(error("root>x").slot, Some(vec![(0, 0)]));
+}
+
+#[test]
+fn vectors_and_bars() {
+    assert_eq!(means("veca"), "mpVec[97]");
+    assert_eq!(means("veca>dotvecb"), "mpDot[mpVec[97], mpVec[98]]");
+    assert_eq!(means("(1,2,3)"), "List[1, 2, 3]");
+    assert_eq!(means("|x|"), "Abs[x]");
+    assert_eq!(means("|(3,4)"), "mpAbs[List[3, 4]]");
+    assert_eq!(means("veca>+vecb"), "mpPlus[mpVec[97], mpVec[98]]");
+    assert_eq!(
+        means("veca>-vecb"),
+        "mpPlus[mpVec[97], mpTimes[-1, mpVec[98]]]"
+    );
+    assert_eq!(means("2veca>/3"), "mpDivide[mpTimes[2, mpVec[97]], 3]");
+    assert_eq!(means("(1,2)^2"), "mpPower[List[1, 2], 2]");
+}
+
+#[test]
+fn dot_and_cross_join_what_is_on_each_side() {
+    // Scalars go with the vector after them; what follows that vector multiplies the result.
+    assert_eq!(
+        means("veca>dot2vecb>vecc"),
+        "mpTimes[mpDot[mpVec[97], mpTimes[2, mpVec[98]]], mpVec[99]]"
+    );
+    assert_eq!(
+        means("2veca>crossvecb"),
+        "mpCross[mpTimes[2, mpVec[97]], mpVec[98]]"
+    );
+    assert_eq!(error("dota").message, Msg::Unexpected('·'));
+    assert_eq!(error("adot").message, Msg::SomethingMissing);
+}
+
+#[test]
+fn a_star_between_vectors_is_a_dot_product() {
+    assert_eq!(means("veca>*vecb"), "mpDot[mpVec[97], mpVec[98]]");
+    assert_eq!(
+        means("veca>*2vecb"),
+        "mpDot[mpVec[97], mpTimes[2, mpVec[98]]]"
+    );
+    assert_eq!(means("veca>*2"), "mpTimes[mpVec[97], 2]");
+    assert_eq!(means("2*veca"), "mpTimes[2, mpVec[97]]");
+    assert_eq!(means("a*bc"), "Times[a, b, c]");
+}
+
+#[test]
+fn a_one_column_matrix_is_a_vector() {
+    let column = vec![Node::Matrix {
+        cols: 1,
+        cells: vec![typed("1"), typed("2")],
+    }];
+    assert_eq!(expression(&column).unwrap(), "List[1, 2]");
+}
+
+#[test]
+fn matrices_side_by_side_are_a_matrix_product() {
+    assert_eq!(
+        means("{{1,2>,{3,4>>*{{1,2>,{3,4"),
+        "mpStar[List[List[1, 2], List[3, 4]], List[List[1, 2], List[3, 4]]]"
+    );
+    assert_eq!(
+        means("{{1,2>,{3,4>>{{1,2>,{3,4"),
+        "mpTimes[List[List[1, 2], List[3, 4]], List[List[1, 2], List[3, 4]]]"
+    );
+}
+
+#[test]
+fn a_length_or_a_dot_product_in_any_form_is_a_number() {
+    for before in ["-|veca>>", "|veca>>/2>", "sqrtveca>dotveca>>", "(2|veca>>)"] {
+        let meaning = means(&format!("vecc>dot{before}vecb"));
+        // The whole right side, `b` included, is inside the dot product.
+        assert!(
+            meaning.starts_with("mpDot[mpVec[99], "),
+            "{before}: {meaning}"
+        );
+    }
+    assert_eq!(
+        means("veca>dot2*-vecb"),
+        "mpDot[mpVec[97], mpTimes[2, mpTimes[-1, mpVec[98]]]]"
+    );
+    assert_eq!(means("sqrtveca"), "Sqrt[mpNumber[mpVec[97]]]");
+}
+
+#[test]
+fn an_arrow_takes_one_letter() {
+    assert_eq!(error("vec").slot, Some(vec![(0, 0)]));
+    assert_eq!(error("vec12").message, Msg::VectorNeedsName);
 }

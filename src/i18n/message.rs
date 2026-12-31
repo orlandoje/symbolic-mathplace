@@ -48,6 +48,17 @@ pub enum Msg {
     NeedsDifferential,
     /// A bound written as a variable, the separator and a value.
     BadBound(char),
+    VectorNeedsName,
+    // Vector operations, refused by the engine.
+    VectorsSideBySide,
+    NeedsVectors,
+    CrossNeedsThree,
+    VectorSizes,
+    ProductSizes,
+    NumberAndVector,
+    VectorPower,
+    DivideByVector,
+    NotSupportedForVectors,
     // The engine.
     CouldNotStartEngine(String),
     EngineNoOutput,

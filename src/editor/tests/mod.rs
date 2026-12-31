@@ -48,6 +48,7 @@ fn show(row: &Row) -> String {
                 upper,
                 body,
             } => format!("{op}({},{},{})", show(lower), show(upper), show(body)),
+            Node::Vector { body } => format!("vec({})", show(body)),
             Node::Limit { sub, body } => format!("lim({},{})", show(sub), show(body)),
             Node::Matrix { cols, cells } => format!(
                 "mat{cols}({})",
@@ -59,3 +60,4 @@ fn show(row: &Row) -> String {
 
 mod editing;
 mod matrix;
+mod vectors;

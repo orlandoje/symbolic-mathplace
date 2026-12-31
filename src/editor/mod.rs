@@ -25,8 +25,8 @@ pub struct Editor {
 }
 
 /// Words that turn into a template or symbol as soon as they are typed.
-const WORDS: [&str; 9] = [
-    "sqrt", "root", "int", "inf", "pi", "sum", "prod", "lim", "mat",
+const WORDS: [&str; 12] = [
+    "sqrt", "root", "int", "inf", "pi", "sum", "prod", "lim", "mat", "vec", "dot", "cross",
 ];
 
 impl Editor {

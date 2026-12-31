@@ -21,7 +21,8 @@ impl Editor {
         match c {
             '/' => self.fraction(),
             '^' | '_' => self.script(c),
-            '(' | '[' | '{' => {
+            '|' if self.closes_bars() => self.close(c),
+            '(' | '[' | '{' | '|' => {
                 self.save();
                 let body = self.take_selection();
                 let wrapped = !body.is_empty();
@@ -67,6 +68,29 @@ impl Editor {
                 return;
             }
         }
+    }
+
+    /// Whether `|` ends the bars around the caret rather than opening new ones: they are
+    /// the nearest brackets, and a value stands before the caret.
+    fn closes_bars(&self) -> bool {
+        // A function name is not a value yet: its argument may be in bars.
+        let name_before = (0..self.caret.index).any(|i| {
+            function_at(self.row(), i).is_some_and(|(name, _)| i + name.len() == self.caret.index)
+        });
+        let value_before = self.caret.index > 0
+            && !name_before
+            && !matches!(
+                self.row()[self.caret.index - 1],
+                Node::Sym('+' | '-' | '=' | '<' | '>' | ',' | '*' | '·' | '×')
+            );
+        let nearest = (0..self.caret.path.len()).rev().find_map(|depth| {
+            let row = row_at(&self.root, &self.caret.path[..depth]);
+            match row[self.caret.path[depth].0] {
+                Node::Fence { open, .. } => Some(open),
+                _ => None,
+            }
+        });
+        self.selection().is_none() && value_before && nearest == Some('|')
     }
 
     pub(super) fn fraction(&mut self) {
@@ -175,6 +199,9 @@ impl Editor {
                 self.enter(node, 0);
             }
             "mat" => self.enter(Node::matrix(2, 2), 0),
+            "vec" => self.enter(Node::Vector { body: Vec::new() }, 0),
+            "dot" => self.insert(Node::Sym('·')),
+            "cross" => self.insert(Node::Sym('×')),
             "inf" => self.insert(Node::Sym('∞')),
             _ => self.insert(Node::Sym('π')),
         }
@@ -185,7 +212,7 @@ impl Editor {
 pub(super) fn is_separator(node: &Node) -> bool {
     matches!(
         node,
-        Node::Sym('+' | '-' | '=' | '<' | '>' | ',' | '*')
+        Node::Sym('+' | '-' | '=' | '<' | '>' | ',' | '*' | '·' | '×')
             | Node::Integral { .. }
             | Node::BigOp { .. }
             | Node::Limit { .. }

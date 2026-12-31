@@ -41,6 +41,7 @@ impl Parser<'_> {
             }
             join("Times", factors)
         };
+        let argument = not_vector(argument);
         let mut value = match base {
             Some(base) => format!("{head}[{base}, {argument}]"),
             None => format!("{head}[{argument}]"),

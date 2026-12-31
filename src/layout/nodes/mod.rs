@@ -7,3 +7,4 @@ mod integral;
 mod matrix;
 mod root;
 mod scripts;
+mod vector;

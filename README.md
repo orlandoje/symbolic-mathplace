@@ -21,6 +21,8 @@ Run the tests with `cargo test`.
 | `/` `^` `_` | fraction, power, subscript |
 | `(` `[` `{` | paired brackets |
 | `sqrt` `root` `int` `pi` `inf` | square root, n-th root, integral, π, ∞ |
+| `vec` `dot` `cross` | symbolic vector (arrow box), ·, × (`*` also gives · between vectors) |
+| `\|` | bars: length of a vector, absolute value |
 | arrows, Home, End, Tab | move; Tab goes to the next empty slot |
 | Shift+arrows, drag, Ctrl+A | select |
 | Ctrl+Z, Ctrl+Y | undo, redo |
@@ -28,7 +30,7 @@ Run the tests with `cargo test`.
 
 ## Meaning
 
-Letters are single-letter variables written side by side to multiply; `e`, `i` and `π` are constants. `=` solves, `<` and `>` reduce, `d/dx` differentiates what follows, and an integral needs its `dx`. Function names such as `sin`, `log` or `ln` are recognized as you type.
+Letters are single-letter variables written side by side to multiply; `e`, `i` and `π` are constants. `=` solves, `<` and `>` reduce, `d/dx` differentiates what follows, and an integral needs its `dx`. Function names such as `sin`, `log` or `ln` are recognized as you type. A vector is `vec` and a letter, or components: `(1, 2, 3)` or a one-column matrix. `dot` (or `*`) and `cross` multiply vectors; otherwise `*` is ordinary multiplication. Matrices side by side or joined with `*` are multiplied as matrices.
 
 The app runs `wolframscript`; set `WOLFRAM_SCRIPT` if it is not on the `PATH`.
 

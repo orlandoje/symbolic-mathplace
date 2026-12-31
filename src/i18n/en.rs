@@ -36,6 +36,16 @@ pub(super) fn en(msg: &Msg) -> String {
         BadBound(separator) => {
             format!("Write this as a variable, “{separator}” and a value, such as k{separator}1")
         }
+        VectorNeedsName => "The arrow goes over one letter, such as a".into(),
+        VectorsSideBySide => "Write *, dot or cross between two vectors".into(),
+        NeedsVectors => "dot and cross go between two vectors".into(),
+        CrossNeedsThree => "A cross product needs vectors with three components".into(),
+        VectorSizes => "These have different numbers of components".into(),
+        ProductSizes => "The sizes do not fit for a matrix product".into(),
+        NumberAndVector => "A number cannot be added to a vector or matrix".into(),
+        VectorPower => "A vector has no power; its length squared is |a|²".into(),
+        DivideByVector => "Cannot divide by a vector or matrix".into(),
+        NotSupportedForVectors => "This is not supported for vectors or matrices yet".into(),
         CouldNotStartEngine(error) => format!("Could not start wolframscript: {error}"),
         EngineNoOutput => "No output from wolframscript".into(),
         EngineTookTooLong => "Wolfram Engine took too long".into(),
@@ -77,6 +87,10 @@ fn command_name(id: CommandId) -> &'static str {
         RemoveColumnRight => "Remove column right",
         Pi => "Pi",
         Infinity => "Infinity",
+        Vector => "Vector",
+        AbsoluteValue => "Absolute value",
+        DotProduct => "Dot product",
+        CrossProduct => "Cross product",
     }
 }
 
@@ -109,5 +123,9 @@ fn command_aliases(id: CommandId) -> &'static str {
         RemoveColumnRight => "delete column right, drop column right",
         Pi => "circle constant",
         Infinity => "unbounded, endless, inf",
+        Vector => "arrow, vec",
+        AbsoluteValue => "length, magnitude, norm, modulus, bars, abs",
+        DotProduct => "scalar product, inner product, dot",
+        CrossProduct => "vector product, cross",
     }
 }

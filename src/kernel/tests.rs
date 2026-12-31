@@ -243,3 +243,144 @@ fn the_engine_works_with_matrices() {
         "{row:?}"
     );
 }
+
+#[test]
+fn an_engine_refusal_is_said_in_words() {
+    assert_eq!(
+        read("mp:[\"error\",\"SideBySide\"]"),
+        Err(Msg::VectorsSideBySide)
+    );
+    assert_eq!(
+        read("mp:[\"error\",\"CrossNeedsThree\"]"),
+        Err(Msg::CrossNeedsThree)
+    );
+}
+
+#[test]
+fn vector_boxes_become_a_formula() {
+    let boxes = json!([
+        "row",
+        [["vec", s("a")], s("\u{f4a0}"), ["abs", ["vec", s("b")]]]
+    ]);
+    assert_eq!(
+        formula(&boxes).unwrap(),
+        vec![
+            Node::Vector { body: syms("a") },
+            Node::Sym('×'),
+            Node::Fence {
+                open: '|',
+                body: vec![Node::Vector { body: syms("b") }],
+            },
+        ]
+    );
+}
+
+#[test]
+#[ignore = "needs an activated Wolfram Engine"]
+fn the_engine_works_with_vectors() {
+    let answer = |keys: &str| {
+        let mut editor = Editor::default();
+        for c in keys.chars() {
+            if c == '>' {
+                editor.key(crate::editor::Key {
+                    name: "right",
+                    text: None,
+                    control: false,
+                    shift: false,
+                    alt: false,
+                });
+            } else {
+                editor.type_char(c);
+            }
+        }
+        let expression = meaning::expression(&editor.root).expect(keys);
+        evaluate(&expression)
+    };
+    let row = |keys: &str| match answer(keys) {
+        Ok(Answer::Formula(row)) => row,
+        other => panic!("{keys}: {other:?}"),
+    };
+    let fence = |open: char, body: Row| vec![Node::Fence { open, body }];
+    let vec = |name: &str| Node::Vector { body: syms(name) };
+    let squared = || {
+        let mut row = fence('|', vec![vec("a")]);
+        row.push(Node::Sup { exp: syms("2") });
+        row
+    };
+
+    assert_eq!(row("(1,2,3)>dot(4,5,6)"), syms("32"));
+    assert_eq!(row("(1,0,0)>cross(0,1,0)"), fence('(', syms("0,0,1")));
+    assert_eq!(row("|(3,4)"), syms("5"));
+    assert_eq!(row("|-2"), syms("2"));
+    assert_eq!(row("veca>dotveca"), squared());
+    assert_eq!(row("veca>crossveca"), syms("0"));
+    assert_eq!(row("veca>crossveca>+vecb"), vec![vec("b")]);
+    assert_eq!(row("veca>*veca"), squared());
+    assert_eq!(row("(1,2,3)>*(4,5,6)"), syms("32"));
+    assert_eq!(row("2*(1,2)"), fence('(', syms("2,4")));
+    // A matrix times a vector is still a vector, which `*` can dot.
+    assert_eq!(row("(mat1>0>0>1>(1,2)>)>*(3,4)"), syms("11"));
+    // Distribution.
+    let mut sum = squared();
+    sum.push(Node::Sym('+'));
+    sum.extend([vec("a"), Node::Sym('·'), vec("b")]);
+    assert_eq!(row("veca>dot(veca>+vecb>)"), sum);
+    assert_eq!(row("vecb>crossveca>+veca>crossvecb"), syms("0"));
+    assert_eq!(row("(1,2)>+(3,4)"), fence('(', syms("4,6")));
+    assert_eq!(row("2(1,2)"), fence('(', syms("2,4")));
+    let mut sum = fence('(', syms("1,2,3"));
+    sum.extend([Node::Sym('+'), vec("a")]);
+    assert_eq!(row("veca>+(1,2,3)"), sum);
+    let mut sum = fence('(', syms("1,0,0"));
+    sum.extend([Node::Sym('·'), vec("a"), Node::Sym('+'), Node::Sym('1')]);
+    assert_eq!(row("(veca>+(1,2,3)>)>dot(1,0,0)"), sum);
+    let product = vec![Node::Sym('2'), vec("a"), Node::Sym('×'), vec("b")];
+    assert_eq!(row("2veca>crossvecb"), product);
+    let length = fence('|', vec![vec("a"), Node::Sym('+'), vec("b")]);
+    assert_eq!(row("|veca>+vecb"), length);
+    assert_eq!(row("d/dx>(x,x^2>>)"), fence('(', syms("1,2x")));
+    // Components beside an arrow: their own product is still 14.
+    let dotted = row("(veca>+(1,2,3)>)>dot(veca>+(1,2,3)>)");
+    assert!(
+        dotted.contains(&Node::Sym('1')) && dotted.contains(&Node::Sym('4')),
+        "{dotted:?}"
+    );
+    // No solution stays an empty list.
+    assert_eq!(row("x=x+1"), fence('{', vec![]));
+
+    let product = vec![Node::Matrix {
+        cols: 2,
+        cells: ["7", "10", "15", "22"].map(syms).to_vec(),
+    }];
+    assert_eq!(row("{{1,2>,{3,4>>{{1,2>,{3,4"), product);
+    assert_eq!(row("mat1>2>3>4>mat1>2>3>4"), product);
+
+    // A one-column matrix is the same vector.
+    let column = Node::Matrix {
+        cols: 1,
+        cells: vec![syms("1"), syms("2"), syms("3")],
+    };
+    let expression = meaning::expression(&vec![column.clone(), Node::Sym('·'), column]).unwrap();
+    assert_eq!(evaluate(&expression), Ok(Answer::Formula(syms("14"))));
+    assert_eq!(
+        evaluate("mpDot[List[List[1], List[2]], List[List[3], List[4]]]"),
+        Ok(Answer::Formula(syms("11")))
+    );
+
+    for (keys, error) in [
+        ("(1,2)>(3,4)", Msg::VectorsSideBySide),
+        ("veca>vecb", Msg::VectorsSideBySide),
+        ("(1,2)>cross(3,4)", Msg::CrossNeedsThree),
+        ("(1,2)>dot(3,4,5)", Msg::VectorSizes),
+        ("xdoty", Msg::NeedsVectors),
+        ("veca>+1", Msg::NumberAndVector),
+        ("(1,2)>+1", Msg::NumberAndVector),
+        ("veca>^2", Msg::VectorPower),
+        ("1/veca", Msg::DivideByVector),
+        ("(veca>+(1,2)>)>crossvecb", Msg::CrossNeedsThree),
+        ("sqrtveca", Msg::NotSupportedForVectors),
+        ("sin(veca>)", Msg::NotSupportedForVectors),
+    ] {
+        assert_eq!(answer(keys), Err(error), "{keys}");
+    }
+}
