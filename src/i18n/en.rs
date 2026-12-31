@@ -1,6 +1,7 @@
 //! English: every message, and the names and aliases of the commands.
 
 use super::{CommandId, Msg};
+use crate::commands::Panel;
 use crate::symbols::SymbolGroup;
 
 pub(super) fn en(msg: &Msg) -> String {
@@ -13,6 +14,7 @@ pub(super) fn en(msg: &Msg) -> String {
         TypeACommand => "Type a command…".into(),
         NoMatchingCommand => "No matching command".into(),
         MatrixSize { rows, cols } => format!("{rows} × {cols} matrix"),
+        PanelName(Panel::Symbols) => "Symbols".into(),
         SymbolHeading(SymbolGroup::Lowercase) => "Greek".into(),
         SymbolHeading(SymbolGroup::Capital) => "Greek capitals".into(),
         SymbolHeading(SymbolGroup::Operator) => "Operators".into(),

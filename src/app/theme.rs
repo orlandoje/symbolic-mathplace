@@ -31,8 +31,12 @@ pub(super) const PALETTE_HEIGHT: f32 = 240.0;
 pub(super) const PREVIEW_WIDTH: f32 = 64.0;
 pub(super) const PREVIEW_SIZE: f32 = 22.0;
 
+/// The rail, its tab text and the space above and below it.
+pub(super) const RAIL_WIDTH: f32 = 28.0;
+pub(super) const TAB_TEXT: f32 = 14.0;
+pub(super) const TAB_PADDING: f32 = 10.0;
 /// Five buttons and their gaps, and the padding either side.
-pub(super) const SYMBOLS_WIDTH: f32 = 5.0 * 36.0 + 4.0 * 2.0 + 16.0 + 2.0;
+pub(super) const DOCK_WIDTH: f32 = 5.0 * 36.0 + 4.0 * 2.0 + 16.0 + 2.0;
 
 /// Space between the formula and its result.
 pub(super) const GAP: f32 = 56.0;

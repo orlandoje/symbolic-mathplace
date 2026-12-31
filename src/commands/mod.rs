@@ -13,8 +13,8 @@ pub enum Action {
     SelectAll,
     Clear,
     ToggleToolbars,
-    /// Shows or hides the symbol panel; the view's.
-    ToggleSymbols,
+    /// Opens or closes a side panel; the view's.
+    TogglePanel(Panel),
     /// Opens the size picker (the toolbar's Matrix button); the view's.
     PickMatrix,
     /// Reshapes the matrix the caret is in.
@@ -97,7 +97,8 @@ pub fn symbol_panel(group: SymbolGroup) -> impl Iterator<Item = &'static Command
 /// Runs an action that only changes the formula; `Evaluate` is the view's.
 pub fn apply(editor: &mut Editor, action: Action) {
     match action {
-        Action::Evaluate | Action::ToggleToolbars | Action::ToggleSymbols | Action::PickMatrix => {}
+        Action::Evaluate | Action::ToggleToolbars | Action::TogglePanel(_) | Action::PickMatrix => {
+        }
         Action::Matrix(change) => {
             editor.matrix_relative(change);
         }
@@ -110,6 +111,7 @@ pub fn apply(editor: &mut Editor, action: Action) {
 }
 
 mod palette;
+mod panel;
 mod picker;
 mod preview;
 mod registry;
@@ -118,6 +120,7 @@ mod search;
 mod tests;
 
 pub use palette::{Outcome, Palette};
+pub use panel::{PANELS, Panel};
 pub use picker::{MatrixPicker, PickerOutcome};
 pub use preview::preview_layout;
 pub use registry::COMMANDS;

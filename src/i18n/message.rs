@@ -21,6 +21,8 @@ pub enum Msg {
     },
     /// The size picker's hint line.
     MatrixPickerHint,
+    /// A side panel's name, on its tab and over its body.
+    PanelName(crate::commands::Panel),
     /// The heading over a group in the symbol panel.
     SymbolHeading(crate::symbols::SymbolGroup),
     /// A toolbar button's tooltip: the command's name and its key or typed word.

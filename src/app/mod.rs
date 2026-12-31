@@ -2,12 +2,14 @@
 
 mod actions;
 mod chrome;
+mod dock;
 mod evaluate;
 mod keys;
 mod mouse;
 mod paint;
 mod palette;
 mod picker;
+mod rail;
 mod symbols;
 mod theme;
 mod toolbar;
@@ -22,7 +24,7 @@ use gpui::{
 };
 
 use crate::{
-    commands::{MatrixPicker, Palette},
+    commands::{MatrixPicker, Palette, Panel},
     editor::Editor,
     i18n::Msg,
     kernel::Answer,
@@ -48,8 +50,8 @@ pub struct View {
     evaluation: Evaluation,
     palette: Option<Palette>,
     toolbars: bool,
-    /// Whether the symbol panel is shown.
-    symbols: bool,
+    /// The side panel open in the dock, if any.
+    panel: Option<Panel>,
     /// The matrix size picker, while the toolbar's Matrix button has it open.
     matrix_picker: Option<MatrixPicker>,
     /// Where the Matrix button is, to put the picker under it.
@@ -73,7 +75,7 @@ impl View {
             evaluation: Evaluation::None,
             palette: None,
             toolbars: true,
-            symbols: false,
+            panel: None,
             matrix_picker: None,
             matrix_anchor: Bounds::default(),
             mouse: None,
@@ -136,7 +138,8 @@ impl Render for View {
                         .flex_1()
                         .h_full(),
                     )
-                    .children(self.symbol_panel(cx)),
+                    .children(self.dock(cx))
+                    .child(self.rail(cx)),
             )
             .child(
                 // The result of the last action on the left, the standing hint on the right.

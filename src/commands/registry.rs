@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use super::{Action, Command, Group};
+use super::{Action, Command, Group, Panel};
 use crate::editor::Relative;
 use crate::i18n::CommandId;
 use crate::symbols::SYMBOLS;
@@ -189,8 +189,8 @@ const OPERATIONS: [Command; 31] = [
     ),
     command(
         CommandId::SymbolPanel,
-        Some(Group::Symbols),
+        None,
         "",
-        Action::ToggleSymbols,
+        Action::TogglePanel(Panel::Symbols),
     ),
 ];

@@ -30,8 +30,8 @@ impl View {
         } else if action == Action::ToggleToolbars {
             self.toolbars = !self.toolbars;
             cx.notify();
-        } else if action == Action::ToggleSymbols {
-            self.symbols = !self.symbols;
+        } else if let Action::TogglePanel(panel) = action {
+            self.panel = panel.toggle(self.panel);
             cx.notify();
         } else {
             self.edit(|editor| {

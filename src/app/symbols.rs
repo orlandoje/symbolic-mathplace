@@ -1,4 +1,4 @@
-//! The side panel: every symbol as a button, by group.
+//! The symbol panel: every symbol as a button, by group.
 
 use gpui::{Context, div, prelude::*, px, rgb};
 
@@ -8,24 +8,18 @@ use super::theme::*;
 use crate::{commands, i18n::Msg, symbols::SYMBOL_GROUPS};
 
 impl View {
-    pub(super) fn symbol_panel(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        if !self.symbols {
-            return None;
-        }
+    pub(super) fn symbol_panel(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let font = self.font;
         let mut panel = div()
             .id("symbols")
             .flex()
             .flex_col()
-            .flex_none()
-            .w(px(SYMBOLS_WIDTH))
-            .h_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
-            .p(px(8.0))
-            .gap(px(4.0))
-            .bg(rgb(MANTLE))
-            .border_l_1()
-            .border_color(rgb(SURFACE0));
+            .px(px(8.0))
+            .pb(px(8.0))
+            .gap(px(4.0));
         for group in SYMBOL_GROUPS {
             let mut grid = div().flex().flex_none().flex_wrap().gap(px(2.0));
             for command in commands::symbol_panel(group) {
@@ -48,6 +42,6 @@ impl View {
                 )
                 .child(grid);
         }
-        Some(panel)
+        panel
     }
 }

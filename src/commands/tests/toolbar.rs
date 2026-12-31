@@ -59,8 +59,7 @@ fn the_toolbar_is_grouped_in_order() {
             CommandId::Pi,
             CommandId::Infinity,
             CommandId::DotProduct,
-            CommandId::CrossProduct,
-            CommandId::SymbolPanel
+            CommandId::CrossProduct
         ]
     );
     // Every command's id appears once.
@@ -91,5 +90,18 @@ fn the_toolbar_asks_for_a_size_but_the_palette_inserts_two_by_two() {
     // Every other command's button does what its palette entry does.
     for command in COMMANDS.iter().filter(|c| c.id != CommandId::Matrix) {
         assert_eq!(command.button_action(), command.action);
+    }
+}
+
+#[test]
+fn every_panel_has_a_command_that_opens_and_closes_it() {
+    for panel in PANELS {
+        assert!(
+            COMMANDS
+                .iter()
+                .any(|c| c.action == Action::TogglePanel(panel))
+        );
+        assert_eq!(panel.toggle(None), Some(panel));
+        assert_eq!(panel.toggle(Some(panel)), None);
     }
 }
