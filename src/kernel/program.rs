@@ -24,18 +24,22 @@ enc[_] := Throw["failed", "enc"];
 box[x_] := ToBoxes[Which[MatrixQ[x], MatrixForm[x], VectorQ[x] && x =!= {}, mpList[x], True, x],
   TraditionalForm];
 list[items_] := RowBox[{"{", RowBox[Riffle[items, ","]], "}"}];
+box[mpEither[a_, b_]] := list[{box[a], box[b]}];
 solution[rules_] := Module[{equations = box /@ (rules /. Rule -> Equal)},
   If[Length[equations] == 1, First[equations], list[equations]]];
 answer := Module[{value, boxes},
   value = EXPRESSION;
   Which[
     Head[value] === Equal, value = Solve[value],
-    MatchQ[Head[value], Less | Greater], value = Reduce[value]];
+    MatchQ[Head[value], Less | Greater | LessEqual | GreaterEqual | Unequal], value = Reduce[value],
+    (* The two readings of a ± relation. *)
+    Head[value] === Or,
+      value = If[AllTrue[List @@ value, Head[#] === Equal &], Solve[value], Reduce[value]]];
   boxes = Which[
     MatchQ[value, {{__Rule} ..}],
       If[Length[value] == 1, solution[First[value]], list[solution /@ value]],
     True, box[value]];
-  {Catch[enc[boxes], "enc"], ToString[mpReadable[value], InputForm, CharacterEncoding -> "PrintableASCII"]}];
+  {Catch[enc[boxes], "enc"], ToCharacterCode[ToString[mpReadable[value], InputForm]]}];
 result = TimeConstrained[Catch[answer, "mp"], LIMIT, "timeout"];
 WriteString["stdout", "\nMARKER" <> ExportString[result, "RawJSON", "Compact" -> True] <> "\n"];
 "#;

@@ -4,6 +4,7 @@ use ttf_parser::{Face, GlyphId, math};
 
 use super::{Glyph, Layout, Rule, Slot};
 use crate::model::{Node, Path, Row, function_at};
+use crate::symbols::is_binary_operator;
 
 pub struct Engine<'a> {
     pub(super) face: Face<'a>,
@@ -212,8 +213,9 @@ impl NodeCx<'_> {
 /// Single letters are variables, drawn with the Unicode mathematical italic letters.
 pub(super) fn italic(c: char) -> char {
     match c {
-        // Constants are upright.
-        'e' | 'i' => c,
+        // Constants are upright, as are Greek capitals.
+        'e' | 'i' | 'π' => c,
+        'α'..='ω' => char::from_u32(0x1D6FC + (c as u32 - 'α' as u32)).unwrap_or(c),
         'h' => 'ℎ',
         'a'..='z' => char::from_u32(0x1D44E + (c as u32 - 'a' as u32)).unwrap_or(c),
         'A'..='Z' => char::from_u32(0x1D434 + (c as u32 - 'A' as u32)).unwrap_or(c),
@@ -224,8 +226,5 @@ pub(super) fn italic(c: char) -> char {
 }
 
 pub(super) fn is_operator(node: &Node) -> bool {
-    matches!(
-        node,
-        Node::Sym('+' | '-' | '=' | '<' | '>' | '*' | '·' | '×')
-    )
+    matches!(node, Node::Sym(c) if is_binary_operator(*c))
 }

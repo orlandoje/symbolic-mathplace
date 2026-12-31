@@ -40,4 +40,5 @@ mod palette;
 mod picker;
 mod previews;
 mod search;
+mod symbols;
 mod toolbar;

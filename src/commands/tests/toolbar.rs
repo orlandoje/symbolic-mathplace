@@ -92,3 +92,16 @@ fn the_toolbar_asks_for_a_size_but_the_palette_inserts_two_by_two() {
         assert_eq!(command.button_action(), command.action);
     }
 }
+
+#[test]
+fn every_panel_has_a_command_that_opens_and_closes_it() {
+    for panel in PANELS {
+        assert!(
+            COMMANDS
+                .iter()
+                .any(|c| c.action == Action::TogglePanel(panel))
+        );
+        assert_eq!(panel.toggle(None), Some(panel));
+        assert_eq!(panel.toggle(Some(panel)), None);
+    }
+}

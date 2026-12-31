@@ -287,3 +287,68 @@ fn an_arrow_takes_one_letter() {
     assert_eq!(error("vec").slot, Some(vec![(0, 0)]));
     assert_eq!(error("vec12").message, Msg::VectorNeedsName);
 }
+
+fn read(text: &str) -> String {
+    expression(&text.chars().map(Node::Sym).collect()).unwrap()
+}
+
+#[test]
+fn greek_letters_are_variables() {
+    assert_eq!(read("θ"), "\\:03b8");
+    assert_eq!(read("2Γ"), "Times[2, \\:0393]");
+    assert_eq!(read("π"), "Pi");
+}
+
+#[test]
+fn further_relations() {
+    assert_eq!(read("x≤1"), "LessEqual[x, 1]");
+    assert_eq!(read("x≥1"), "GreaterEqual[x, 1]");
+    assert_eq!(read("x≠1"), "Unequal[x, 1]");
+}
+
+#[test]
+fn plus_or_minus_is_read_both_ways() {
+    assert_eq!(read("±2"), "mpEither[2, Times[-1, 2]]");
+    assert_eq!(read("x=±2"), "Or[Equal[x, 2], Equal[x, Times[-1, 2]]]");
+    let root = vec![Node::Sqrt {
+        body: "1±x".chars().map(Node::Sym).collect(),
+    }];
+    assert_eq!(
+        expression(&root).unwrap(),
+        "mpEither[Sqrt[Plus[1, x]], Sqrt[Plus[1, Times[-1, x]]]]"
+    );
+}
+
+#[test]
+fn greek_variables_work_in_every_place() {
+    let syms = |text: &str| text.chars().map(Node::Sym).collect::<Row>();
+    let reads = |node: Node| expression(&vec![node]).unwrap();
+    let integral = Node::Integral {
+        lower: vec![],
+        upper: vec![],
+        body: syms("θdθ"),
+    };
+    assert_eq!(reads(integral), "Integrate[\\:03b8, \\:03b8]");
+    let derivative = vec![
+        Node::Frac {
+            num: syms("d"),
+            den: syms("dθ"),
+        },
+        Node::Sym('θ'),
+    ];
+    assert_eq!(expression(&derivative).unwrap(), "D[\\:03b8, {\\:03b8, 1}]");
+    let sum = Node::BigOp {
+        op: '∑',
+        lower: syms("ν=1"),
+        upper: syms("Λ"),
+        body: syms("ν"),
+    };
+    assert_eq!(reads(sum), "Sum[\\:03bd, {\\:03bd, 1, \\:039b}]");
+    let limit = Node::Limit {
+        sub: syms("θ→0"),
+        body: syms("θ"),
+    };
+    assert_eq!(reads(limit), "Limit[\\:03b8, Rule[\\:03b8, 0]]");
+    let vector = Node::Vector { body: syms("α") };
+    assert_eq!(reads(vector), "mpVec[945]");
+}

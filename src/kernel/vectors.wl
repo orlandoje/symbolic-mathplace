@@ -117,7 +117,7 @@ mpCross[x_, y_] := Module[{a = mpFlat[x], b = mpFlat[y]},
 mpNumber[x_] := If[mpSymbolicQ[x], mpFail["Unsupported"], x];
 
 (* For an answer shown as text, without the names used here. *)
-mpReadable[x_] := x /. {mpVec[n_] :> vec[FromCharacterCode[n]], mpList[l_] :> l,
+mpReadable[x_] := x /. {mpEither[a_, b_] :> {a, b}, mpVec[n_] :> vec[FromCharacterCode[n]], mpList[l_] :> l,
   mpInner -> dot, mpOuter -> cross, mpMagnitude -> Abs};
 
 mpNorm[x_] := Sqrt[Total[Abs[x]^2]];

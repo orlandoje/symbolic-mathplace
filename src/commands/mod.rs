@@ -3,6 +3,7 @@
 
 use crate::editor::{Editor, Relative};
 use crate::i18n::{CommandId, Msg};
+use crate::symbols::{SYMBOLS, Symbol, SymbolGroup};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -12,6 +13,8 @@ pub enum Action {
     SelectAll,
     Clear,
     ToggleToolbars,
+    /// Opens or closes a side panel; the view's.
+    TogglePanel(Panel),
     /// Opens the size picker (the toolbar's Matrix button); the view's.
     PickMatrix,
     /// Reshapes the matrix the caret is in.
@@ -53,6 +56,22 @@ impl Command {
         }
     }
 
+    /// The symbol it inserts, if it is one of the table's.
+    pub fn symbol(&self) -> Option<&'static Symbol> {
+        match self.action {
+            Action::Type(text) => SYMBOLS.iter().find(|s| s.text == text),
+            _ => None,
+        }
+    }
+
+    /// Whether the palette ranks it as a symbol; `·` and `×` are operations.
+    pub(super) fn ranks_as_symbol(&self) -> bool {
+        matches!(
+            self.id,
+            CommandId::Symbol(_) | CommandId::Pi | CommandId::Infinity
+        )
+    }
+
     pub(super) fn aliases(&self) -> String {
         Msg::CmdAliases(self.id).text()
     }
@@ -63,10 +82,23 @@ pub fn toolbar(group: Group) -> impl Iterator<Item = &'static Command> {
     COMMANDS.iter().filter(move |c| c.toolbar == Some(group))
 }
 
+/// The commands of the symbol panel's `group`, in the table's order.
+pub fn symbol_panel(group: SymbolGroup) -> impl Iterator<Item = &'static Command> {
+    SYMBOLS
+        .iter()
+        .filter(move |s| s.group == group)
+        .filter_map(|s| {
+            COMMANDS
+                .iter()
+                .find(|c| c.symbol().is_some_and(|own| own.ch == s.ch))
+        })
+}
+
 /// Runs an action that only changes the formula; `Evaluate` is the view's.
 pub fn apply(editor: &mut Editor, action: Action) {
     match action {
-        Action::Evaluate | Action::ToggleToolbars | Action::PickMatrix => {}
+        Action::Evaluate | Action::ToggleToolbars | Action::TogglePanel(_) | Action::PickMatrix => {
+        }
         Action::Matrix(change) => {
             editor.matrix_relative(change);
         }
@@ -79,6 +111,7 @@ pub fn apply(editor: &mut Editor, action: Action) {
 }
 
 mod palette;
+mod panel;
 mod picker;
 mod preview;
 mod registry;
@@ -87,6 +120,7 @@ mod search;
 mod tests;
 
 pub use palette::{Outcome, Palette};
+pub use panel::{PANELS, Panel};
 pub use picker::{MatrixPicker, PickerOutcome};
 pub use preview::preview_layout;
 pub use registry::COMMANDS;

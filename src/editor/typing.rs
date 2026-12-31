@@ -1,6 +1,7 @@
 //! Typing: characters, templates and the words that turn into them.
 
 use super::*;
+use crate::symbols::{SYMBOLS, is_binary_operator};
 
 impl Editor {
     pub(super) fn insert(&mut self, node: Node) {
@@ -81,7 +82,7 @@ impl Editor {
             && !name_before
             && !matches!(
                 self.row()[self.caret.index - 1],
-                Node::Sym('+' | '-' | '=' | '<' | '>' | ',' | '*' | '·' | '×')
+                Node::Sym(c) if c == ',' || is_binary_operator(c)
             );
         let nearest = (0..self.caret.path.len()).rev().find_map(|depth| {
             let row = row_at(&self.root, &self.caret.path[..depth]);
@@ -141,7 +142,38 @@ impl Editor {
         self.enter(node, 0);
     }
 
+    /// Turns `\name` before the caret into its symbol. True if the letters are, or may
+    /// still become, such a name, so that no plain word is taken out of them.
+    fn expand_symbol(&mut self) -> bool {
+        let end = self.caret.index;
+        let mut letters = String::new();
+        let mut start = end;
+        while start > 0
+            && let Node::Sym(c) = self.row()[start - 1]
+            && c.is_ascii_alphabetic()
+        {
+            letters.insert(0, c);
+            start -= 1;
+        }
+        if start == 0 || self.row()[start - 1] != Node::Sym('\\') {
+            return false;
+        }
+        let word = format!("\\{letters}");
+        if let Some(symbol) = SYMBOLS.iter().find(|s| s.word == word) {
+            // Undoing the expansion gives back the typed letters.
+            self.save();
+            self.row_mut().drain(start - 1..end);
+            self.caret.index = start - 1;
+            self.insert(Node::Sym(symbol.ch));
+            return true;
+        }
+        SYMBOLS.iter().any(|s| s.word.starts_with(&word))
+    }
+
     pub(super) fn expand_word(&mut self) {
+        if self.expand_symbol() {
+            return;
+        }
         let end = self.caret.index;
         let Some(word) = WORDS.into_iter().find(|word| {
             let length = word.len();
@@ -210,11 +242,9 @@ impl Editor {
 
 /// Whether a fraction's numerator stops at this node.
 pub(super) fn is_separator(node: &Node) -> bool {
-    matches!(
-        node,
-        Node::Sym('+' | '-' | '=' | '<' | '>' | ',' | '*' | '·' | '×')
-            | Node::Integral { .. }
-            | Node::BigOp { .. }
-            | Node::Limit { .. }
-    )
+    matches!(node, Node::Sym(c) if *c == ',' || is_binary_operator(*c))
+        || matches!(
+            node,
+            Node::Integral { .. } | Node::BigOp { .. } | Node::Limit { .. }
+        )
 }

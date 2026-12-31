@@ -49,6 +49,7 @@ fn every_template_command_makes_its_template() {
         CommandId::AbsoluteValue => matches!(node, Node::Fence { open: '|', .. }),
         CommandId::DotProduct => *node == Node::Sym('·'),
         CommandId::CrossProduct => *node == Node::Sym('×'),
+        CommandId::Symbol(c) => *node == Node::Sym(c),
         other => panic!("{other:?} is not a template"),
     };
     for command in COMMANDS

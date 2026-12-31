@@ -1,6 +1,8 @@
 //! English: every message, and the names and aliases of the commands.
 
 use super::{CommandId, Msg};
+use crate::commands::Panel;
+use crate::symbols::SymbolGroup;
 
 pub(super) fn en(msg: &Msg) -> String {
     use Msg::*;
@@ -12,6 +14,10 @@ pub(super) fn en(msg: &Msg) -> String {
         TypeACommand => "Type a command…".into(),
         NoMatchingCommand => "No matching command".into(),
         MatrixSize { rows, cols } => format!("{rows} × {cols} matrix"),
+        PanelName(Panel::Symbols) => "Symbols".into(),
+        SymbolHeading(SymbolGroup::Lowercase) => "Greek".into(),
+        SymbolHeading(SymbolGroup::Capital) => "Greek capitals".into(),
+        SymbolHeading(SymbolGroup::Operator) => "Operators".into(),
         MatrixPickerHint => "Click or press Enter to insert · arrows resize · Esc cancels".into(),
         Tooltip { name, hint } if hint.is_empty() => name.clone(),
         Tooltip { name, hint } => format!("{name}  ({hint})"),
@@ -91,6 +97,47 @@ fn command_name(id: CommandId) -> &'static str {
         AbsoluteValue => "Absolute value",
         DotProduct => "Dot product",
         CrossProduct => "Cross product",
+        SymbolPanel => "Symbol panel",
+        Symbol('α') => "Alpha",
+        Symbol('β') => "Beta",
+        Symbol('γ') => "Gamma",
+        Symbol('δ') => "Delta",
+        Symbol('ε') => "Epsilon",
+        Symbol('ζ') => "Zeta",
+        Symbol('η') => "Eta",
+        Symbol('θ') => "Theta",
+        Symbol('ι') => "Iota",
+        Symbol('κ') => "Kappa",
+        Symbol('λ') => "Lambda",
+        Symbol('μ') => "Mu",
+        Symbol('ν') => "Nu",
+        Symbol('ξ') => "Xi",
+        Symbol('ρ') => "Rho",
+        Symbol('σ') => "Sigma",
+        Symbol('τ') => "Tau",
+        Symbol('υ') => "Upsilon",
+        Symbol('φ') => "Phi",
+        Symbol('χ') => "Chi",
+        Symbol('ψ') => "Psi",
+        Symbol('ω') => "Omega",
+        Symbol('Γ') => "Capital gamma",
+        Symbol('Δ') => "Capital delta",
+        Symbol('Θ') => "Capital theta",
+        Symbol('Λ') => "Capital lambda",
+        Symbol('Ξ') => "Capital xi",
+        Symbol('Π') => "Capital pi",
+        Symbol('Σ') => "Capital sigma",
+        Symbol('Υ') => "Capital upsilon",
+        Symbol('Φ') => "Capital phi",
+        Symbol('Ψ') => "Capital psi",
+        Symbol('Ω') => "Capital omega",
+        Symbol('≤') => "Less or equal",
+        Symbol('≥') => "Greater or equal",
+        Symbol('≠') => "Not equal",
+        Symbol('±') => "Plus or minus",
+        Symbol('∂') => "Partial derivative",
+        Symbol('→') => "Arrow",
+        Symbol(_) => "Symbol",
     }
 }
 
@@ -127,5 +174,13 @@ fn command_aliases(id: CommandId) -> &'static str {
         AbsoluteValue => "length, magnitude, norm, modulus, bars, abs",
         DotProduct => "scalar product, inner product, dot",
         CrossProduct => "vector product, cross",
+        SymbolPanel => "symbols, greek, letters, show symbols, hide symbols",
+        Symbol('≤') => "at most, smaller, inequality, leq",
+        Symbol('≥') => "at least, bigger, inequality, geq",
+        Symbol('≠') => "different, unequal, neq",
+        Symbol('±') => "plus minus",
+        Symbol('∂') => "del, curly d",
+        Symbol('→') => "tends to, maps to, right arrow",
+        Symbol(_) => "greek, letter",
     }
 }
