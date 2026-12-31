@@ -287,3 +287,34 @@ fn an_arrow_takes_one_letter() {
     assert_eq!(error("vec").slot, Some(vec![(0, 0)]));
     assert_eq!(error("vec12").message, Msg::VectorNeedsName);
 }
+
+fn read(text: &str) -> String {
+    expression(&text.chars().map(Node::Sym).collect()).unwrap()
+}
+
+#[test]
+fn greek_letters_are_variables() {
+    assert_eq!(read("θ"), "\\:03b8");
+    assert_eq!(read("2Γ"), "Times[2, \\:0393]");
+    assert_eq!(read("π"), "Pi");
+}
+
+#[test]
+fn further_relations() {
+    assert_eq!(read("x≤1"), "LessEqual[x, 1]");
+    assert_eq!(read("x≥1"), "GreaterEqual[x, 1]");
+    assert_eq!(read("x≠1"), "Unequal[x, 1]");
+}
+
+#[test]
+fn plus_or_minus_is_read_both_ways() {
+    assert_eq!(read("±2"), "mpEither[2, Times[-1, 2]]");
+    assert_eq!(read("x=±2"), "Or[Equal[x, 2], Equal[x, Times[-1, 2]]]");
+    let root = vec![Node::Sqrt {
+        body: "1±x".chars().map(Node::Sym).collect(),
+    }];
+    assert_eq!(
+        expression(&root).unwrap(),
+        "mpEither[Sqrt[Plus[1, x]], Sqrt[Plus[1, Times[-1, x]]]]"
+    );
+}

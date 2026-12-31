@@ -1,6 +1,7 @@
 //! Finding commands by a typed query: letters in order, by name or by alias.
 
 use super::{COMMANDS, Command};
+use crate::i18n::CommandId;
 
 /// How well `query` matches `name`: every letter of the query must appear in
 /// order. Lower is better: where the match starts, then how spread out it is.
@@ -18,14 +19,36 @@ pub(super) fn score(query: &str, name: &str) -> Option<(usize, usize)> {
     Some(first.map_or((0, 0), |first| (first, last - first)))
 }
 
-/// How a command ranks: found only by an alias, how tight the match, name length.
-type Rank = (bool, (usize, usize), usize);
+/// How a command ranks: its class; found only by an alias; how tight the match; name length.
+type Rank = (u8, bool, (usize, usize), usize);
+
+/// Operations come before symbols, and a command named exactly by the query before both:
+/// an operation by its name or an alias, then a symbol by its name or typed word.
+fn class(command: &Command, query: &str) -> u8 {
+    let query = query.trim();
+    let named = |name: &str| query.eq_ignore_ascii_case(name.trim());
+    if matches!(
+        command.id,
+        CommandId::Symbol(_) | CommandId::Pi | CommandId::Infinity
+    ) {
+        let word = command.hint.trim_start_matches('\\');
+        if named(&command.name()) || query == word {
+            1
+        } else {
+            3
+        }
+    } else if named(&command.name()) || command.aliases().split(',').any(named) {
+        0
+    } else {
+        2
+    }
+}
 
 /// The commands that match, best first. A command is found by its name or by any
 /// alias; a match on the name outranks one on an alias.
 pub fn matching(query: &str) -> Vec<&'static Command> {
     let typed = !query.trim().is_empty();
-    // (found by alias only, how well, name length), then the list's order.
+    // By rank, then the list's order.
     let mut found: Vec<(Rank, &Command)> = COMMANDS
         .iter()
         .filter_map(|c| {
@@ -40,7 +63,7 @@ pub fn matching(query: &str) -> Vec<&'static Command> {
             };
             let (alias, how) = by_name.or_else(by_alias)?;
             let length = if typed { name.chars().count() } else { 0 };
-            Some(((alias, how, length), c))
+            Some(((class(c, query), alias, how, length), c))
         })
         .collect();
     found.sort_by_key(|(key, _)| *key);

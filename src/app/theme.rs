@@ -31,5 +31,8 @@ pub(super) const PALETTE_HEIGHT: f32 = 240.0;
 pub(super) const PREVIEW_WIDTH: f32 = 64.0;
 pub(super) const PREVIEW_SIZE: f32 = 22.0;
 
+/// Five buttons and their gaps, and the padding either side.
+pub(super) const SYMBOLS_WIDTH: f32 = 5.0 * 36.0 + 4.0 * 2.0 + 16.0 + 2.0;
+
 /// Space between the formula and its result.
 pub(super) const GAP: f32 = 56.0;

@@ -22,9 +22,39 @@ fn fail<T>(message: Msg) -> Result<T> {
 
 /// The Wolfram expression for a whole formula.
 pub fn expression(row: &Row) -> Result<String> {
-    let relations: Vec<usize> = (0..row.len())
-        .filter(|&i| matches!(row[i], Node::Sym('=' | '<' | '>')))
-        .collect();
+    // Every `±` is read as `+`, then as `−`.
+    let (mut plus, mut minus) = (row.clone(), row.clone());
+    if !choose_sign(&mut plus, '+') {
+        return one_reading(row);
+    }
+    choose_sign(&mut minus, '-');
+    let (first, second) = (one_reading(&plus)?, one_reading(&minus)?);
+    let relation = row.iter().any(is_relation);
+    let head = if relation { "Or" } else { "mpEither" };
+    Ok(format!("{head}[{first}, {second}]"))
+}
+
+/// Replaces every `±` in the row and its slots; false if there was none.
+fn choose_sign(row: &mut Row, sign: char) -> bool {
+    let mut found = false;
+    for node in row {
+        if *node == Node::Sym('±') {
+            *node = Node::Sym(sign);
+            found = true;
+        }
+        for slot in 0..node.slots().len() {
+            found |= choose_sign(node.slot_mut(slot), sign);
+        }
+    }
+    found
+}
+
+fn is_relation(node: &Node) -> bool {
+    matches!(node, Node::Sym('=' | '<' | '>' | '≤' | '≥' | '≠'))
+}
+
+fn one_reading(row: &Row) -> Result<String> {
+    let relations: Vec<usize> = (0..row.len()).filter(|&i| is_relation(&row[i])).collect();
     let path = Path::new();
     match relations[..] {
         [] => Parser::new(row, path, 0, row.len()).all(),
@@ -32,6 +62,9 @@ pub fn expression(row: &Row) -> Result<String> {
             let head = match row[at] {
                 Node::Sym('<') => "Less",
                 Node::Sym('>') => "Greater",
+                Node::Sym('≤') => "LessEqual",
+                Node::Sym('≥') => "GreaterEqual",
+                Node::Sym('≠') => "Unequal",
                 _ => "Equal",
             };
             let left = Parser::new(row, path.clone(), 0, at).all()?;
@@ -116,7 +149,10 @@ impl<'a> Parser<'a> {
 
 fn variable(c: char) -> String {
     // These capitals already mean something to Wolfram.
-    if "CDEIKNO".contains(c) {
+    if !c.is_ascii() {
+        // Greek, by code point, so that the program stays ASCII.
+        format!("\\:{:04x}", c as u32)
+    } else if "CDEIKNO".contains(c) {
         format!("\\[FormalCapital{c}]")
     } else {
         c.to_string()

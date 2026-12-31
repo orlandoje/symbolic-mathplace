@@ -30,10 +30,10 @@ pub(super) fn read(output: &str) -> Result<Answer, Msg> {
     if value[0] == "error" {
         return Err(refusal(value[1].as_str().unwrap_or_default()));
     }
-    let text = value[1].as_str().ok_or(Msg::UnreadableAnswer)?;
+    let text = string(&value[1]).ok_or(Msg::UnreadableAnswer)?;
     Ok(match formula(&value[0]) {
         Some(row) => Answer::Formula(row),
-        None => Answer::Text(text.to_string()),
+        None => Answer::Text(text),
     })
 }
 

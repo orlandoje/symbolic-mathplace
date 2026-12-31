@@ -30,6 +30,9 @@ impl View {
         } else if action == Action::ToggleToolbars {
             self.toolbars = !self.toolbars;
             cx.notify();
+        } else if action == Action::ToggleSymbols {
+            self.symbols = !self.symbols;
+            cx.notify();
         } else {
             self.edit(|editor| {
                 commands::apply(editor, action);

@@ -33,4 +33,7 @@ pub enum CommandId {
     AbsoluteValue,
     DotProduct,
     CrossProduct,
+    SymbolPanel,
+    /// A symbol of the table without a command of its own above.
+    Symbol(char),
 }

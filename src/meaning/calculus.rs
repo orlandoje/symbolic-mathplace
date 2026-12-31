@@ -1,6 +1,7 @@
 //! Derivatives, integrals, sums, products and limits.
 
 use super::*;
+use crate::symbols::is_variable;
 
 impl Parser<'_> {
     pub(super) fn differentiate(&mut self, index: usize, d: Derivative) -> Result<String> {
@@ -34,7 +35,7 @@ impl Parser<'_> {
         }
         let at = child.row.iter().position(|n| *n == Node::Sym(separator));
         let letter = match (at, child.row.first()) {
-            (Some(1), Some(&Node::Sym(c))) if c.is_ascii_alphabetic() && c != 'e' && c != 'i' => c,
+            (Some(1), Some(&Node::Sym(c))) if is_variable(c) && c != 'e' && c != 'i' => c,
             _ => return fail(Msg::BadBound(separator)),
         };
         if child.row.len() < 3 {
@@ -101,7 +102,7 @@ impl Parser<'_> {
 /// A trailing `dx`: the variable and where the integrand ends.
 pub(super) fn differential(row: &Row) -> Option<(char, usize)> {
     match row[..] {
-        [.., Node::Sym('d'), Node::Sym(v)] if v.is_ascii_alphabetic() => Some((v, row.len() - 2)),
+        [.., Node::Sym('d'), Node::Sym(v)] if is_variable(v) => Some((v, row.len() - 2)),
         _ => None,
     }
 }
@@ -130,7 +131,7 @@ pub(super) fn derivative(num: &Row, den: &Row) -> Result<Option<Derivative>> {
     else {
         return Ok(None);
     };
-    if !variable.is_ascii_alphabetic() || rest.len() > 1 {
+    if !is_variable(*variable) || rest.len() > 1 {
         return Ok(None);
     }
     // An empty order is an empty slot, which reading it as a fraction reports.

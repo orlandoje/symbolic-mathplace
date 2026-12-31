@@ -9,6 +9,7 @@ mod kernel;
 mod layout;
 mod meaning;
 mod model;
+mod symbols;
 
 use std::borrow::Cow;
 

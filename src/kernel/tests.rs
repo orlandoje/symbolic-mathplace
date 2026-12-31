@@ -107,10 +107,10 @@ fn an_integral_takes_the_rest_of_its_row() {
 
 #[test]
 fn output_is_read_after_any_messages() {
-    let ok = format!("Solve::warn: x\nmp:[{},\"2\"]\n", s("2"));
+    let ok = format!("Solve::warn: x\nmp:[{},{}]\n", s("2"), s("2"));
     assert_eq!(read(&ok), Ok(Answer::Formula(syms("2"))));
-    let text = "mp:[\"$Failed\",\"CubeRoot[x]\"]";
-    assert_eq!(read(text), Ok(Answer::Text("CubeRoot[x]".into())));
+    let text = format!("mp:[\"$Failed\",{}]", s("CubeRoot[x]"));
+    assert_eq!(read(&text), Ok(Answer::Text("CubeRoot[x]".into())));
     assert!(read("mp:\"timeout\"").unwrap_err() == Msg::NoAnswerAfter(30));
     assert_eq!(
         read("\nNot activated.\n"),
@@ -383,4 +383,32 @@ fn the_engine_works_with_vectors() {
     ] {
         assert_eq!(answer(keys), Err(error), "{keys}");
     }
+}
+
+#[test]
+#[ignore = "needs an activated Wolfram Engine"]
+fn symbols_evaluate() {
+    let syms = |text: &str| text.chars().map(Node::Sym).collect::<Row>();
+    let run = |text: &str| evaluate(&meaning::expression(&syms(text)).unwrap()).unwrap();
+    assert_eq!(run("θ+θ"), Answer::Formula(syms("2θ")));
+    assert_eq!(
+        run("2±1"),
+        Answer::Formula(vec![Node::Fence {
+            open: '{',
+            body: syms("3,1"),
+        }])
+    );
+    for text in ["x≤1", "x≥1", "x≠1", "x=±2", "Γ=1"] {
+        match run(text) {
+            Answer::Formula(row) => println!("{text}: {row:?}"),
+            Answer::Text(answer) => println!("{text}: {answer}"),
+        }
+    }
+    // A Greek vector.
+    let alpha = Node::Vector { body: syms("α") };
+    let square = vec![alpha.clone(), Node::Sym('·'), alpha];
+    println!(
+        "{:?}",
+        evaluate(&meaning::expression(&square).unwrap()).unwrap()
+    );
 }

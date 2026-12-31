@@ -2,7 +2,9 @@
 
 use std::rc::Rc;
 
-use gpui::{Context, MouseButton, MouseDownEvent, Window, canvas, div, prelude::*, px, rgb};
+use gpui::{
+    Context, MouseButton, MouseDownEvent, SharedString, Window, canvas, div, prelude::*, px, rgb,
+};
 
 use super::View;
 use super::paint::preview_canvas;
@@ -50,7 +52,7 @@ impl View {
                 }
                 .text();
                 let button = div()
-                    .id(("tool", command.id as usize))
+                    .id(SharedString::from(format!("tool {}", command.name())))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -103,7 +105,7 @@ impl View {
 }
 
 /// A tooltip with one line of text.
-struct Tip(String);
+pub(super) struct Tip(pub(super) String);
 
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

@@ -1,8 +1,11 @@
 //! The list of commands, in palette order.
 
+use std::sync::LazyLock;
+
 use super::{Action, Command, Group};
 use crate::editor::Relative;
 use crate::i18n::CommandId;
+use crate::symbols::SYMBOLS;
 
 const fn command(
     id: CommandId,
@@ -18,7 +21,22 @@ const fn command(
     }
 }
 
-pub static COMMANDS: [Command; 30] = [
+/// The operations, then a command for each symbol that has none among them.
+pub static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
+    let mut commands = Vec::from(OPERATIONS);
+    for symbol in &SYMBOLS {
+        if commands
+            .iter()
+            .all(|c| c.symbol().is_none_or(|s| s.ch != symbol.ch))
+        {
+            let id = CommandId::Symbol(symbol.ch);
+            commands.push(command(id, None, symbol.word, Action::Type(symbol.text)));
+        }
+    }
+    commands
+});
+
+const OPERATIONS: [Command; 31] = [
     command(
         CommandId::Evaluate,
         Some(Group::Edit),
@@ -166,12 +184,18 @@ pub static COMMANDS: [Command; 30] = [
         CommandId::DotProduct,
         Some(Group::Symbols),
         "dot",
-        Action::Type("dot"),
+        Action::Type("·"),
     ),
     command(
         CommandId::CrossProduct,
         Some(Group::Symbols),
         "cross",
-        Action::Type("cross"),
+        Action::Type("×"),
+    ),
+    command(
+        CommandId::SymbolPanel,
+        Some(Group::Symbols),
+        "",
+        Action::ToggleSymbols,
     ),
 ];

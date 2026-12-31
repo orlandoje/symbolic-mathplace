@@ -3,6 +3,7 @@
 
 use crate::editor::{Editor, Relative};
 use crate::i18n::{CommandId, Msg};
+use crate::symbols::{SYMBOLS, Symbol};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -12,6 +13,8 @@ pub enum Action {
     SelectAll,
     Clear,
     ToggleToolbars,
+    /// Shows or hides the symbol panel; the view's.
+    ToggleSymbols,
     /// Opens the size picker (the toolbar's Matrix button); the view's.
     PickMatrix,
     /// Reshapes the matrix the caret is in.
@@ -53,6 +56,16 @@ impl Command {
         }
     }
 
+    /// The symbol it inserts, if it is one of the table's.
+    pub fn symbol(&self) -> Option<&'static Symbol> {
+        match self.action {
+            Action::Type(text) => SYMBOLS
+                .iter()
+                .find(|s| s.text == text || s.word[1..] == *text),
+            _ => None,
+        }
+    }
+
     pub(super) fn aliases(&self) -> String {
         Msg::CmdAliases(self.id).text()
     }
@@ -66,7 +79,7 @@ pub fn toolbar(group: Group) -> impl Iterator<Item = &'static Command> {
 /// Runs an action that only changes the formula; `Evaluate` is the view's.
 pub fn apply(editor: &mut Editor, action: Action) {
     match action {
-        Action::Evaluate | Action::ToggleToolbars | Action::PickMatrix => {}
+        Action::Evaluate | Action::ToggleToolbars | Action::ToggleSymbols | Action::PickMatrix => {}
         Action::Matrix(change) => {
             editor.matrix_relative(change);
         }

@@ -59,7 +59,8 @@ fn the_toolbar_is_grouped_in_order() {
             CommandId::Pi,
             CommandId::Infinity,
             CommandId::DotProduct,
-            CommandId::CrossProduct
+            CommandId::CrossProduct,
+            CommandId::SymbolPanel
         ]
     );
     // Every command's id appears once.

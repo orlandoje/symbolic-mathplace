@@ -2,6 +2,7 @@
 
 use super::calculus::derivative;
 use super::*;
+use crate::symbols::is_variable;
 
 impl Parser<'_> {
     pub(super) fn sum(&mut self) -> Result<String> {
@@ -87,7 +88,7 @@ impl Parser<'_> {
         !matches!(
             self.peek(),
             None | Some(Node::Sym(
-                '+' | '-' | '=' | '<' | '>' | ',' | '*' | '!' | '·' | '×'
+                '+' | '-' | '=' | '<' | '>' | ',' | '*' | '!' | '·' | '×' | '≤' | '≥' | '≠' | '→'
             ))
         )
     }
@@ -135,7 +136,7 @@ impl Parser<'_> {
             Node::Sym('i') => Ok("I".into()),
             Node::Sym('π') => Ok("Pi".into()),
             Node::Sym('∞') => Ok("Infinity".into()),
-            Node::Sym(c) if c.is_ascii_alphabetic() => {
+            Node::Sym(c) if is_variable(*c) => {
                 if let Some(Node::Sub { .. }) = self.peek() {
                     return fail(Msg::SubscriptedVariables);
                 }
@@ -174,7 +175,7 @@ impl Parser<'_> {
             }
             Node::Fence { .. } => self.child(index, 0).all(),
             Node::Vector { body } => match body[..] {
-                [Node::Sym(c)] if c.is_ascii_alphabetic() => Ok(format!("mpVec[{}]", c as u32)),
+                [Node::Sym(c)] if is_variable(c) => Ok(format!("mpVec[{}]", c as u32)),
                 [] => self.child(index, 0).all(),
                 _ => fail(Msg::VectorNeedsName),
             },

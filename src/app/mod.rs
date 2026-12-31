@@ -8,6 +8,7 @@ mod mouse;
 mod paint;
 mod palette;
 mod picker;
+mod symbols;
 mod theme;
 mod toolbar;
 
@@ -47,6 +48,8 @@ pub struct View {
     evaluation: Evaluation,
     palette: Option<Palette>,
     toolbars: bool,
+    /// Whether the symbol panel is shown.
+    symbols: bool,
     /// The matrix size picker, while the toolbar's Matrix button has it open.
     matrix_picker: Option<MatrixPicker>,
     /// Where the Matrix button is, to put the picker under it.
@@ -70,6 +73,7 @@ impl View {
             evaluation: Evaluation::None,
             palette: None,
             toolbars: true,
+            symbols: false,
             matrix_picker: None,
             matrix_anchor: Bounds::default(),
             mouse: None,
@@ -118,14 +122,21 @@ impl Render for View {
             .children(framed.then(|| chrome::title_bar(&Msg::AppName.text())))
             .children(self.toolbar(cx))
             .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, cx| {
-                        paint::paint(&view, layout, result, bounds, window, cx)
-                    },
-                )
-                .flex_1()
-                .w_full(),
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        canvas(
+                            |_, _, _| (),
+                            move |bounds, _, window, cx| {
+                                paint::paint(&view, layout, result, bounds, window, cx)
+                            },
+                        )
+                        .flex_1()
+                        .h_full(),
+                    )
+                    .children(self.symbol_panel(cx)),
             )
             .child(
                 // The result of the last action on the left, the standing hint on the right.

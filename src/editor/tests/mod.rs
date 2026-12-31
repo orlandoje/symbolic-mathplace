@@ -60,4 +60,5 @@ fn show(row: &Row) -> String {
 
 mod editing;
 mod matrix;
+mod symbols;
 mod vectors;
