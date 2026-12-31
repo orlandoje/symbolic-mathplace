@@ -18,6 +18,11 @@ pub enum Node {
     Sqrt {
         body: Row,
     },
+    /// An n-th root: `index` is the n.
+    Root {
+        index: Row,
+        body: Row,
+    },
     Fence {
         open: char,
         body: Row,
@@ -70,6 +75,7 @@ impl Node {
         match self {
             Node::Sym(_) => vec![],
             Node::Frac { num, den } => vec![num, den],
+            Node::Root { index, body } => vec![index, body],
             Node::Sup { exp } => vec![exp],
             Node::Sub { sub } => vec![sub],
             Node::Sqrt { body } | Node::Fence { body, .. } => vec![body],
@@ -88,6 +94,8 @@ impl Node {
         match (self, slot) {
             (Node::Frac { num, .. }, 0) => num,
             (Node::Frac { den, .. }, 1) => den,
+            (Node::Root { index, .. }, 0) => index,
+            (Node::Root { body, .. }, 1) => body,
             (Node::Sup { exp }, 0) => exp,
             (Node::Sub { sub }, 0) => sub,
             (Node::Sqrt { body } | Node::Fence { body, .. }, 0) => body,

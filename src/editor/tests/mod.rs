@@ -37,6 +37,7 @@ fn show(row: &Row) -> String {
             Node::Sup { exp } => format!("sup({})", show(exp)),
             Node::Sub { sub } => format!("sub({})", show(sub)),
             Node::Sqrt { body } => format!("sqrt({})", show(body)),
+            Node::Root { index, body } => format!("root({},{})", show(index), show(body)),
             Node::Fence { open, body } => format!("{open}{}{}", show(body), closing(*open)),
             Node::Integral { lower, upper, body } => {
                 format!("int({},{},{})", show(lower), show(upper), show(body))

@@ -37,6 +37,7 @@ fn every_template_command_makes_its_template() {
         CommandId::Power => matches!(node, Node::Sup { .. }),
         CommandId::Index => matches!(node, Node::Sub { .. }),
         CommandId::SquareRoot => matches!(node, Node::Sqrt { .. }),
+        CommandId::NthRoot => matches!(node, Node::Root { .. }),
         CommandId::Integral => matches!(node, Node::Integral { .. }),
         CommandId::Summation => matches!(node, Node::BigOp { op: '∑', .. }),
         CommandId::Product => matches!(node, Node::BigOp { op: '∏', .. }),

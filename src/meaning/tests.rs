@@ -188,3 +188,15 @@ fn a_power_of_a_matrix_is_the_matrix_power() {
     // Other powers are unchanged.
     assert_eq!(means("x^2"), "Power[x, 2]");
 }
+
+#[test]
+fn an_nth_root_is_the_principal_root() {
+    assert_eq!(means("root3>x"), "Power[x, Divide[1, 3]]");
+    assert_eq!(
+        means("2rootn+1>x>^2"),
+        "Times[2, Power[Power[x, Divide[1, Plus[n, 1]]], 2]]"
+    );
+    // An empty slot moves the caret there.
+    assert_eq!(error("root3").slot, Some(vec![(0, 1)]));
+    assert_eq!(error("root>x").slot, Some(vec![(0, 0)]));
+}

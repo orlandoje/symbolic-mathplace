@@ -13,6 +13,7 @@ pub enum CommandId {
     Power,
     Index,
     SquareRoot,
+    NthRoot,
     Integral,
     Summation,
     Product,

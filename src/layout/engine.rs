@@ -121,7 +121,7 @@ impl<'a> Engine<'a> {
             if i + 1 == name_end
                 && matches!(
                     row.get(i + 1),
-                    Some(Node::Sym(_) | Node::Frac { .. } | Node::Sqrt { .. })
+                    Some(Node::Sym(_) | Node::Frac { .. } | Node::Sqrt { .. } | Node::Root { .. })
                 )
             {
                 x += size * 3.0 / 18.0;
@@ -174,7 +174,8 @@ impl<'a> Engine<'a> {
             Node::Frac { num, den } => self.fraction(&cx, num, den),
             Node::Sup { exp } => self.superscript(&cx, exp),
             Node::Sub { sub } => self.subscript(&cx, sub),
-            Node::Sqrt { body } => self.root(&cx, body),
+            Node::Sqrt { body } => self.root(&cx, None, body),
+            Node::Root { index, body } => self.root(&cx, Some(index), body),
             Node::Fence { open, body } => self.fence(&cx, open, body),
             Node::Matrix { cols, cells } => self.matrix(&cx, cols, cells),
             Node::BigOp {

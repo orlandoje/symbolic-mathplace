@@ -106,6 +106,8 @@ impl Editor {
                 Node::Frac { .. } if !up && slot == 0 => 1,
                 Node::Integral { .. } | Node::BigOp { .. } if up && slot != 1 => 1,
                 Node::Integral { .. } | Node::BigOp { .. } if !up && slot != 0 => 0,
+                Node::Root { .. } if up && slot == 1 => 0,
+                Node::Root { .. } if !up && slot == 0 => 1,
                 Node::Limit { .. } if up && slot == 0 => 1,
                 Node::Limit { .. } if !up && slot == 1 => 0,
                 Node::Matrix { cols, .. } if up && slot >= *cols => slot - cols,
