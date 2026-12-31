@@ -129,16 +129,22 @@ impl Render for View {
                     .flex_1()
                     .min_h_0()
                     .child(
-                        canvas(
-                            |_, _, _| (),
-                            move |bounds, _, window, cx| {
-                                paint::paint(&view, layout, result, bounds, window, cx)
-                            },
-                        )
-                        .flex_1()
-                        .h_full(),
+                        // The dock floats over the formula's area, so opening it moves nothing.
+                        div()
+                            .relative()
+                            .flex_1()
+                            .h_full()
+                            .child(
+                                canvas(
+                                    |_, _, _| (),
+                                    move |bounds, _, window, cx| {
+                                        paint::paint(&view, layout, result, bounds, window, cx)
+                                    },
+                                )
+                                .size_full(),
+                            )
+                            .children(self.dock(cx)),
                     )
-                    .children(self.dock(cx))
                     .child(self.rail(cx)),
             )
             .child(

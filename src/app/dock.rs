@@ -1,4 +1,5 @@
-//! The dock beside the rail: the open panel's title, a close button and its body.
+//! The dock beside the rail, over the formula's area: the open panel's title, a close button
+//! and its body.
 
 use gpui::{Context, MouseButton, MouseDownEvent, div, prelude::*, px, rgb};
 
@@ -33,9 +34,14 @@ impl View {
             div()
                 .flex()
                 .flex_col()
-                .flex_none()
+                .absolute()
+                .top_0()
+                .right_0()
                 .w(px(DOCK_WIDTH))
                 .h_full()
+                .occlude()
+                // A click on the dock is not a click on the formula under it.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .bg(rgb(MANTLE))
                 .border_l_1()
                 .border_color(rgb(SURFACE0))
