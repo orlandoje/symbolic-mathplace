@@ -1,7 +1,6 @@
 //! Finding commands by a typed query: letters in order, by name or by alias.
 
 use super::{COMMANDS, Command};
-use crate::i18n::CommandId;
 
 /// How well `query` matches `name`: every letter of the query must appear in
 /// order. Lower is better: where the match starts, then how spread out it is.
@@ -23,21 +22,21 @@ pub(super) fn score(query: &str, name: &str) -> Option<(usize, usize)> {
 type Rank = (u8, bool, (usize, usize), usize);
 
 /// Operations come before symbols, and a command named exactly by the query before both:
-/// an operation by its name or an alias, then a symbol by its name or typed word.
+/// an operation by its name, an alias or its `\name`, then a symbol by its name or `\name`.
 fn class(command: &Command, query: &str) -> u8 {
     let query = query.trim();
     let named = |name: &str| query.eq_ignore_ascii_case(name.trim());
-    if matches!(
-        command.id,
-        CommandId::Symbol(_) | CommandId::Pi | CommandId::Infinity
-    ) {
-        let word = command.hint.trim_start_matches('\\');
-        if named(&command.name()) || query == word {
+    // The typed name, with or without its backslash; its case tells γ from Γ.
+    let by_word = command
+        .symbol()
+        .is_some_and(|s| query == s.word || query == &s.word[1..]);
+    if command.ranks_as_symbol() {
+        if named(&command.name()) || by_word {
             1
         } else {
             3
         }
-    } else if named(&command.name()) || command.aliases().split(',').any(named) {
+    } else if by_word || named(&command.name()) || command.aliases().split(',').any(named) {
         0
     } else {
         2
@@ -55,8 +54,10 @@ pub fn matching(query: &str) -> Vec<&'static Command> {
             let name = c.name();
             let by_name = score(query, &name).map(|s| (false, s));
             let by_alias = || {
-                c.aliases()
+                let aliases = c.aliases();
+                aliases
                     .split(',')
+                    .chain(c.symbol().map(|s| s.word))
                     .filter_map(|alias| score(query, alias.trim()))
                     .min()
                     .map(|s| (true, s))

@@ -194,9 +194,6 @@ impl Editor {
         }
         // Undoing the expansion gives back the typed letters.
         self.save();
-        // `\sqrt` is the same as `sqrt`.
-        let backslash = start > 0 && self.row()[start - 1] == Node::Sym('\\');
-        let start = start - usize::from(backslash);
         self.row_mut().drain(start..end);
         self.caret.index = start;
         match word {

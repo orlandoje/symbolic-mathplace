@@ -318,3 +318,37 @@ fn plus_or_minus_is_read_both_ways() {
         "mpEither[Sqrt[Plus[1, x]], Sqrt[Plus[1, Times[-1, x]]]]"
     );
 }
+
+#[test]
+fn greek_variables_work_in_every_place() {
+    let syms = |text: &str| text.chars().map(Node::Sym).collect::<Row>();
+    let reads = |node: Node| expression(&vec![node]).unwrap();
+    let integral = Node::Integral {
+        lower: vec![],
+        upper: vec![],
+        body: syms("θdθ"),
+    };
+    assert_eq!(reads(integral), "Integrate[\\:03b8, \\:03b8]");
+    let derivative = vec![
+        Node::Frac {
+            num: syms("d"),
+            den: syms("dθ"),
+        },
+        Node::Sym('θ'),
+    ];
+    assert_eq!(expression(&derivative).unwrap(), "D[\\:03b8, {\\:03b8, 1}]");
+    let sum = Node::BigOp {
+        op: '∑',
+        lower: syms("ν=1"),
+        upper: syms("Λ"),
+        body: syms("ν"),
+    };
+    assert_eq!(reads(sum), "Sum[\\:03bd, {\\:03bd, 1, \\:039b}]");
+    let limit = Node::Limit {
+        sub: syms("θ→0"),
+        body: syms("θ"),
+    };
+    assert_eq!(reads(limit), "Limit[\\:03b8, Rule[\\:03b8, 0]]");
+    let vector = Node::Vector { body: syms("α") };
+    assert_eq!(reads(vector), "mpVec[945]");
+}

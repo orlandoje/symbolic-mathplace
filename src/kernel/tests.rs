@@ -398,12 +398,17 @@ fn symbols_evaluate() {
             body: syms("3,1"),
         }])
     );
-    for text in ["x≤1", "x≥1", "x≠1", "x=±2", "Γ=1"] {
-        match run(text) {
-            Answer::Formula(row) => println!("{text}: {row:?}"),
-            Answer::Text(answer) => println!("{text}: {answer}"),
-        }
-    }
+    let braces = |text: &str| {
+        Answer::Formula(vec![Node::Fence {
+            open: '{',
+            body: syms(text),
+        }])
+    };
+    assert_eq!(run("x≤1"), Answer::Formula(syms("x≤1")));
+    assert_eq!(run("x≥1"), Answer::Formula(syms("x≥1")));
+    assert_eq!(run("x≠1"), Answer::Formula(syms("x-1≠0")));
+    assert_eq!(run("x=±2"), braces("x=2,x=-2"));
+    assert_eq!(run("Γ=1"), Answer::Formula(syms("Γ=1")));
     // A Greek vector.
     let alpha = Node::Vector { body: syms("α") };
     let square = vec![alpha.clone(), Node::Sym('·'), alpha];

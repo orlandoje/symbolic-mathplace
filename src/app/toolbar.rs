@@ -3,15 +3,17 @@
 use std::rc::Rc;
 
 use gpui::{
-    Context, MouseButton, MouseDownEvent, SharedString, Window, canvas, div, prelude::*, px, rgb,
+    Context, Div, MouseButton, MouseDownEvent, SharedString, Stateful, Window, canvas, div,
+    prelude::*, px, rgb,
 };
 
 use super::View;
 use super::paint::preview_canvas;
 use super::theme::*;
 use crate::{
-    commands::{self},
+    commands::{self, Action, Command},
     i18n::{CommandId, Msg},
+    layout::Layout,
 };
 
 impl View {
@@ -36,44 +38,10 @@ impl View {
                 bar = bar.child(div().w(px(1.0)).h(px(24.0)).mx(px(6.0)).bg(rgb(SURFACE2)));
             }
             for command in commands::toolbar(group) {
-                let preview = command.preview().map(|row| {
-                    Rc::new(commands::preview_layout(
-                        &self.engine,
-                        &row,
-                        PREVIEW_SIZE,
-                        BUTTON_HEIGHT - 12.0,
-                    ))
-                });
-                let action = command.button_action();
+                let preview = self.button_preview(command);
                 let is_matrix = command.id == CommandId::Matrix;
-                let tip = Msg::Tooltip {
-                    name: command.name(),
-                    hint: command.hint.into(),
-                }
-                .text();
-                let button = div()
-                    .id(SharedString::from(format!("tool {}", command.name())))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .h(px(BUTTON_HEIGHT))
-                    .rounded(px(6.0))
-                    .text_color(rgb(TEXT))
-                    .cursor_pointer()
-                    .hover(|b| b.bg(rgb(SURFACE0)))
-                    .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |view, _: &MouseDownEvent, _, cx| {
-                            // The formula waits while the palette is open.
-                            if view.palette.is_none() {
-                                view.run(action, cx);
-                            }
-                            // The formula keeps the keys.
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    );
+                let button =
+                    self.command_button(command, command.hint, command.button_action(), cx);
                 // The matrix size picker opens under its button, so the button says where it is.
                 let button = if is_matrix {
                     let view = cx.entity();
@@ -102,10 +70,60 @@ impl View {
         }
         Some(bar)
     }
+
+    /// What a button shows, for a command that makes something.
+    pub(super) fn button_preview(&self, command: &Command) -> Option<Rc<Layout>> {
+        command.preview().map(|row| {
+            Rc::new(commands::preview_layout(
+                &self.engine,
+                &row,
+                PREVIEW_SIZE,
+                BUTTON_HEIGHT - 12.0,
+            ))
+        })
+    }
+
+    /// A button that runs `action`, with the command's name and `hint` as its tooltip.
+    pub(super) fn command_button(
+        &self,
+        command: &Command,
+        hint: &str,
+        action: Action,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let tip = Msg::Tooltip {
+            name: command.name(),
+            hint: hint.into(),
+        }
+        .text();
+        div()
+            .id(SharedString::from(command.name()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .h(px(BUTTON_HEIGHT))
+            .rounded(px(6.0))
+            .text_color(rgb(TEXT))
+            .cursor_pointer()
+            .hover(|b| b.bg(rgb(SURFACE0)))
+            .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _: &MouseDownEvent, _, cx| {
+                    // The formula waits while the palette or the size picker is open.
+                    if view.palette.is_none() && view.matrix_picker.is_none() {
+                        view.run(action, cx);
+                    }
+                    // The formula keeps the keys.
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+    }
 }
 
 /// A tooltip with one line of text.
-pub(super) struct Tip(pub(super) String);
+struct Tip(String);
 
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

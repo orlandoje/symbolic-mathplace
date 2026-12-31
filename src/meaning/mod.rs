@@ -29,7 +29,7 @@ pub fn expression(row: &Row) -> Result<String> {
     }
     choose_sign(&mut minus, '-');
     let (first, second) = (one_reading(&plus)?, one_reading(&minus)?);
-    let relation = row.iter().any(is_relation);
+    let relation = row.iter().any(|n| relation_head(n).is_some());
     let head = if relation { "Or" } else { "mpEither" };
     Ok(format!("{head}[{first}, {second}]"))
 }
@@ -49,24 +49,29 @@ fn choose_sign(row: &mut Row, sign: char) -> bool {
     found
 }
 
-fn is_relation(node: &Node) -> bool {
-    matches!(node, Node::Sym('=' | '<' | '>' | '≤' | '≥' | '≠'))
+/// The Wolfram head of a relation.
+fn relation_head(node: &Node) -> Option<&'static str> {
+    Some(match node {
+        Node::Sym('=') => "Equal",
+        Node::Sym('<') => "Less",
+        Node::Sym('>') => "Greater",
+        Node::Sym('≤') => "LessEqual",
+        Node::Sym('≥') => "GreaterEqual",
+        Node::Sym('≠') => "Unequal",
+        _ => return None,
+    })
 }
 
 fn one_reading(row: &Row) -> Result<String> {
-    let relations: Vec<usize> = (0..row.len()).filter(|&i| is_relation(&row[i])).collect();
+    let relations: Vec<(usize, &str)> = row
+        .iter()
+        .enumerate()
+        .filter_map(|(i, node)| Some((i, relation_head(node)?)))
+        .collect();
     let path = Path::new();
     match relations[..] {
         [] => Parser::new(row, path, 0, row.len()).all(),
-        [at] => {
-            let head = match row[at] {
-                Node::Sym('<') => "Less",
-                Node::Sym('>') => "Greater",
-                Node::Sym('≤') => "LessEqual",
-                Node::Sym('≥') => "GreaterEqual",
-                Node::Sym('≠') => "Unequal",
-                _ => "Equal",
-            };
+        [(at, head)] => {
             let left = Parser::new(row, path.clone(), 0, at).all()?;
             let right = Parser::new(row, path, at + 1, row.len()).all()?;
             Ok(format!("{head}[{left}, {right}]"))

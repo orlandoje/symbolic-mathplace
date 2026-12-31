@@ -168,17 +168,12 @@ const OPERATIONS: [Command; 31] = [
         "Alt+Shift+→",
         Action::Matrix(Relative::RemoveColumnRight),
     ),
-    command(
-        CommandId::Pi,
-        Some(Group::Symbols),
-        "pi",
-        Action::Type("pi"),
-    ),
+    command(CommandId::Pi, Some(Group::Symbols), "pi", Action::Type("π")),
     command(
         CommandId::Infinity,
         Some(Group::Symbols),
         "inf",
-        Action::Type("inf"),
+        Action::Type("∞"),
     ),
     command(
         CommandId::DotProduct,

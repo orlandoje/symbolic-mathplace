@@ -23,6 +23,7 @@ fn a_backslash_name_becomes_its_symbol() {
 fn plain_words_stay_letters_and_templates_still_expand() {
     assert_eq!(typed("theta"), syms("theta"));
     assert_eq!(typed("pi"), syms("π"));
-    assert_eq!(typed("\\int"), typed("int"));
-    assert_eq!(typed("\\sqrt"), typed("sqrt"));
+    assert_eq!(typed("sqrt").len(), 1);
+    // Only symbols are typed with a backslash.
+    assert_eq!(typed("\\sqrt")[0], Node::Sym('\\'));
 }

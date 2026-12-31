@@ -2,7 +2,7 @@
 
 use super::calculus::derivative;
 use super::*;
-use crate::symbols::is_variable;
+use crate::symbols::{is_binary_operator, is_variable};
 
 impl Parser<'_> {
     pub(super) fn sum(&mut self) -> Result<String> {
@@ -85,12 +85,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn starts_factor(&self) -> bool {
-        !matches!(
-            self.peek(),
-            None | Some(Node::Sym(
-                '+' | '-' | '=' | '<' | '>' | ',' | '*' | '!' | '·' | '×' | '≤' | '≥' | '≠' | '→'
-            ))
-        )
+        !matches!(self.peek(), None | Some(Node::Sym(',' | '!')))
+            && !matches!(self.peek(), Some(Node::Sym(c)) if is_binary_operator(*c))
     }
 
     pub(super) fn factor(&mut self) -> Result<String> {
