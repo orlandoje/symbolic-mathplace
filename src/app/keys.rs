@@ -43,19 +43,26 @@ impl View {
             };
             self.palette_key(&key, text, cx);
             true
-        } else if keystroke.key == "enter" {
-            self.evaluate(cx);
-            true
         } else {
-            self.edit(|editor| {
-                editor.key(Key {
-                    name: &keystroke.key,
-                    text: keystroke.key_char.as_deref(),
-                    control: keystroke.modifiers.control,
-                    shift: keystroke.modifiers.shift,
-                    alt: keystroke.modifiers.alt,
-                })
-            })
+            let key = Key {
+                name: &keystroke.key,
+                text: keystroke.key_char.as_deref(),
+                control: keystroke.modifiers.control,
+                shift: keystroke.modifiers.shift,
+                alt: keystroke.modifiers.alt,
+            };
+            let mut handled = false;
+            if self.variables.is_active() {
+                self.track_variables(|variables| handled = variables.key(&key));
+            }
+            if handled {
+                true
+            } else if key.name == "enter" {
+                self.evaluate(cx);
+                true
+            } else {
+                self.edit(|editor| editor.key(key))
+            }
         };
         if handled {
             // A drag in progress holds positions in the formula as it was.

@@ -5,6 +5,7 @@ use std::ops::Range;
 use crate::model::{Caret, Node, Path, Row, closing, function_at, row_at, row_at_mut};
 
 /// A key press, as far as the editor cares.
+#[derive(Clone)]
 pub struct Key<'a> {
     pub name: &'a str,
     /// The text the key produces, after the keyboard layout and dead keys.
@@ -30,6 +31,19 @@ const WORDS: [&str; 12] = [
 ];
 
 impl Editor {
+    /// An editor of what is already written, the caret at its end.
+    pub fn of(root: Row) -> Self {
+        let caret = Caret {
+            path: Vec::new(),
+            index: root.len(),
+        };
+        Self {
+            root,
+            caret,
+            ..Self::default()
+        }
+    }
+
     /// Handles a key; returns false if the editor has no use for it.
     pub fn key(&mut self, key: Key) -> bool {
         if let (true, Some(change)) = (key.alt && !key.control, alt_chord(&key)) {
@@ -77,6 +91,16 @@ impl Editor {
 
     fn row_mut(&mut self) -> &mut Row {
         row_at_mut(&mut self.root, &self.caret.path)
+    }
+
+    /// How many formulas undo can go back to.
+    pub fn saved(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// Those from number `from` on, oldest first.
+    pub fn saved_after(&self, from: usize) -> &[(Row, Caret)] {
+        self.undo.get(from..).unwrap_or_default()
     }
 
     /// Remembers the current formula before a change.

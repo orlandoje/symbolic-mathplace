@@ -10,6 +10,7 @@ mod layout;
 mod meaning;
 mod model;
 mod symbols;
+mod variables;
 mod vertical_text;
 
 use std::borrow::Cow;

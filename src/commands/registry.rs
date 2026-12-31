@@ -6,6 +6,7 @@ use super::{Action, Command, Group, Panel};
 use crate::editor::Relative;
 use crate::i18n::CommandId;
 use crate::symbols::SYMBOLS;
+use crate::variables::VariableAction;
 
 const fn command(
     id: CommandId,
@@ -36,7 +37,7 @@ pub static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
     commands
 });
 
-const OPERATIONS: [Command; 31] = [
+const OPERATIONS: [Command; 36] = [
     command(
         CommandId::Evaluate,
         Some(Group::Edit),
@@ -192,5 +193,30 @@ const OPERATIONS: [Command; 31] = [
         None,
         "",
         Action::TogglePanel(Panel::Symbols),
+    ),
+    command(
+        CommandId::VariablesPanel,
+        None,
+        "",
+        Action::TogglePanel(Panel::Variables),
+    ),
+    command(CommandId::DefineVariable, None, ":=", Action::Type(":=")),
+    command(
+        CommandId::AddVariable,
+        None,
+        "",
+        Action::Variable(VariableAction::Add),
+    ),
+    command(
+        CommandId::RemoveVariable,
+        None,
+        "",
+        Action::Variable(VariableAction::Remove),
+    ),
+    command(
+        CommandId::ToggleVariable,
+        None,
+        "",
+        Action::Variable(VariableAction::Toggle),
     ),
 ];

@@ -50,6 +50,7 @@ fn every_template_command_makes_its_template() {
         CommandId::DotProduct => *node == Node::Sym('·'),
         CommandId::CrossProduct => *node == Node::Sym('×'),
         CommandId::Symbol(c) => *node == Node::Sym(c),
+        CommandId::DefineVariable => *node == Node::Sym(':'),
         other => panic!("{other:?} is not a template"),
     };
     for command in COMMANDS

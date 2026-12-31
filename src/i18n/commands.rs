@@ -34,6 +34,11 @@ pub enum CommandId {
     DotProduct,
     CrossProduct,
     SymbolPanel,
+    VariablesPanel,
+    DefineVariable,
+    AddVariable,
+    RemoveVariable,
+    ToggleVariable,
     /// A symbol of the table without a command of its own above.
     Symbol(char),
 }

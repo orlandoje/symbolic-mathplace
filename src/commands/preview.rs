@@ -18,8 +18,10 @@ impl Command {
         Some(match self.id {
             Evaluate | Undo | Redo | SelectAll | Clear | ToggleToolbars | AddRow | AddColumn
             | RemoveRow | RemoveColumn | RemoveRowAbove | RemoveRowBelow | RemoveColumnLeft
-            | RemoveColumnRight | SymbolPanel => return None,
+            | RemoveColumnRight | SymbolPanel | VariablesPanel | AddVariable | RemoveVariable
+            | ToggleVariable => return None,
             Symbol(c) => vec![Node::Sym(c)],
+            DefineVariable => syms("a:=2"),
             Fraction => vec![Node::Frac {
                 num: syms("a"),
                 den: syms("b"),

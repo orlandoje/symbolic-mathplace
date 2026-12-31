@@ -1,6 +1,7 @@
 //! Sums, products, powers and the pieces they are made of.
 
 use super::calculus::derivative;
+use super::names::{bad_subscript, name_at};
 use super::*;
 use crate::symbols::{is_binary_operator, is_variable};
 
@@ -128,16 +129,19 @@ impl Parser<'_> {
         self.pos += 1;
         match node {
             Node::Sym(c) if c.is_ascii_digit() || *c == '.' => self.number(index),
-            Node::Sym('e') => Ok("E".into()),
-            Node::Sym('i') => Ok("I".into()),
+            Node::Sym(c) if is_variable(*c) => {
+                if let Some((name, length)) = name_at(self.row, index) {
+                    self.pos = index + length;
+                    return self.name(name);
+                }
+                if let Some(Node::Sub { sub }) = self.peek() {
+                    let path = self.child(self.pos, 0).path;
+                    return Err(bad_subscript(sub, path));
+                }
+                Ok(if *c == 'e' { "E" } else { "I" }.into())
+            }
             Node::Sym('π') => Ok("Pi".into()),
             Node::Sym('∞') => Ok("Infinity".into()),
-            Node::Sym(c) if is_variable(*c) => {
-                if let Some(Node::Sub { .. }) = self.peek() {
-                    return fail(Msg::SubscriptedVariables);
-                }
-                Ok(variable(*c))
-            }
             Node::Sym(c @ ('·' | '×')) => fail(Msg::Unexpected(*c)),
             Node::Sym(c) => fail(Msg::NotSupportedYet(*c)),
             Node::Frac { num, den } => match derivative(num, den)? {

@@ -111,13 +111,25 @@ impl<'a> Engine<'a> {
                 && i > 0
                 && !is_operator(&row[i - 1])
                 && row[i - 1] != Node::Sym(',');
-            let space = if binary { size * 4.0 / 18.0 } else { 0.0 };
+            let gap = size * 4.0 / 18.0;
+            // `:=` is spaced as one sign: before the colon and after the `=`.
+            let colon = |n: Option<&Node>| n == Some(&Node::Sym(':'));
+            let equals = |n: Option<&Node>| n == Some(&Node::Sym('='));
+            let (before, after) = if colon(Some(node)) && equals(row.get(i + 1)) && i > 0 {
+                (gap, 0.0)
+            } else if equals(Some(node)) && i > 1 && colon(row.get(i - 1)) {
+                (0.0, gap)
+            } else if binary {
+                (gap, gap)
+            } else {
+                (0.0, 0.0)
+            };
             if !matches!(node, Node::Sup { .. } | Node::Sub { .. }) {
                 base = (child.ascent, child.descent);
             }
             let width = child.width;
-            out.place(child, x + space, 0.0);
-            x += width + 2.0 * space;
+            out.place(child, x + before, 0.0);
+            x += before + width + after;
             // A name and a bare argument are set a little apart.
             if i + 1 == name_end
                 && matches!(

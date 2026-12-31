@@ -417,3 +417,44 @@ fn symbols_evaluate() {
         evaluate(&meaning::expression(&square).unwrap()).unwrap()
     );
 }
+
+#[test]
+#[ignore = "needs Wolfram Engine"]
+fn subscripted_names_come_back_as_subscripts() {
+    let row = vec![
+        Node::Sym('f'),
+        Node::Sub { sub: syms("x,y") },
+        Node::Sym('+'),
+        Node::Sym('f'),
+        Node::Sub { sub: syms("x,y") },
+    ];
+    let answer = evaluate(&meaning::expression(&row).unwrap()).unwrap();
+    let mut expected = syms("2");
+    expected.extend([Node::Sym('f'), Node::Sub { sub: syms("x,y") }]);
+    assert_eq!(answer, Answer::Formula(expected));
+}
+
+#[test]
+#[ignore = "needs Wolfram Engine"]
+fn a_variable_holding_a_matrix_takes_matrix_powers() {
+    let cells = ["1", "1", "1", "1"].map(syms).to_vec();
+    let square = vec![
+        Node::Matrix { cols: 2, cells },
+        Node::Sup { exp: syms("2") },
+    ];
+    // M is the square of a matrix, not written as a matrix itself.
+    let m = meaning::Definition {
+        symbol: "M".into(),
+        label: "M".into(),
+        value: &square,
+    };
+    let formula = vec![Node::Sym('M'), Node::Sup { exp: syms("2") }];
+    let reading = meaning::read(&formula, &[m]).unwrap();
+    // M is [[1, 2], [0, 1]], so M² is [[1, 4], [0, 1]]; entry by entry it would be
+    // M⁴ is all eights; the square of M², entry by entry, would be all fours.
+    let cells = ["8", "8", "8", "8"].map(syms).to_vec();
+    assert_eq!(
+        evaluate(&reading.expression).unwrap(),
+        Answer::Formula(vec![Node::Matrix { cols: 2, cells }])
+    );
+}

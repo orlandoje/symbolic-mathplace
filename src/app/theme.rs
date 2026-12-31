@@ -38,5 +38,13 @@ pub(super) const TAB_PADDING: f32 = 10.0;
 /// Five buttons and their gaps, and the padding either side.
 pub(super) const DOCK_WIDTH: f32 = 5.0 * 36.0 + 4.0 * 2.0 + 16.0 + 2.0;
 
+/// The variables panel, wide enough for a name and a value side by side.
+pub(super) const VARIABLES_WIDTH: f32 = 280.0;
+pub(super) const NAME_WIDTH: f32 = 64.0;
+pub(super) const FIELD_SIZE: f32 = 22.0;
+pub(super) const FIELD_PADDING: f32 = 4.0;
+pub(super) const SWITCH_WIDTH: f32 = 28.0;
+pub(super) const SWITCH_HEIGHT: f32 = 16.0;
+
 /// Space between the formula and its result.
 pub(super) const GAP: f32 = 56.0;
