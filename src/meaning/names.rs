@@ -22,6 +22,29 @@ pub(crate) fn name_at(row: &[Node], at: usize) -> Option<(String, usize)> {
     }
 }
 
+/// The name a whole row spells: its engine symbol and how the user reads it.
+pub fn whole_name(row: &[Node]) -> Option<(String, String)> {
+    let (symbol, length) = name_at(row, 0)?;
+    if length != row.len() {
+        return None;
+    }
+    let mut label = String::new();
+    for node in row {
+        match node {
+            Node::Sym(c) => label.push(*c),
+            Node::Sub { sub } => {
+                label.push('_');
+                label.extend(sub.iter().filter_map(|n| match n {
+                    Node::Sym(c) => Some(*c),
+                    _ => None,
+                }));
+            }
+            _ => return None,
+        }
+    }
+    Some((symbol, label))
+}
+
 /// A subscript that is part of a name, as the inside of an engine string. Every
 /// character is written as its code, so that nothing in it reads as code or a head.
 fn subscript(row: &Row) -> Option<String> {

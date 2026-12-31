@@ -53,6 +53,21 @@ pub enum Msg {
     /// A bound written as a variable, the separator and a value.
     BadBound(char),
     VectorNeedsName,
+    // Variables.
+    /// A variable whose value leads back to itself.
+    CircularDefinition(String),
+    NoValue(String),
+    ValueIsRelation,
+    /// What is wrong in the value of the variable `name`.
+    InVariable {
+        name: String,
+        error: Box<Msg>,
+    },
+    BadName,
+    DuplicateName(String),
+    ExpressionTooLarge,
+    /// Names kept as symbols because an operator is about them.
+    AlsoVariables(String),
     // Vector operations, refused by the engine.
     VectorsSideBySide,
     NeedsVectors,

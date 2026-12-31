@@ -94,6 +94,8 @@ impl Parser<'_> {
         // A one-column matrix is a vector, which has no matrix power.
         let is_matrix = matches!(self.peek(), Some(Node::Matrix { cols, .. }) if *cols > 1);
         let value = self.primary()?;
+        // A variable may hold a matrix.
+        let is_matrix = is_matrix || value.starts_with("List[List[");
         self.postfix(value, is_matrix)
     }
 
@@ -132,7 +134,7 @@ impl Parser<'_> {
             Node::Sym(c) if is_variable(*c) => {
                 if let Some((name, length)) = name_at(self.row, index) {
                     self.pos = index + length;
-                    return Ok(name);
+                    return self.name(name);
                 }
                 if let Some(Node::Sub { sub }) = self.peek() {
                     let path = self.child(self.pos, 0).path;

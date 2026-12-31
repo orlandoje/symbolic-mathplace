@@ -43,6 +43,7 @@ pub(super) fn listen(
         if let Some((at, handle)) = pressed {
             down.update(cx, |view, cx| {
                 if view.palette.is_none() && view.matrix_picker.is_none() {
+                    view.variables.unfocus();
                     view.edit(|editor| editor.matrix_op(&at, handle.op));
                     view.drag_from = None;
                     cx.notify();
@@ -59,6 +60,7 @@ pub(super) fn listen(
             if view.palette.is_some() {
                 return;
             }
+            view.variables.unfocus();
             view.drag_from = Some(caret.clone());
             view.editor.click(caret);
             cx.notify();
@@ -98,7 +100,9 @@ pub(super) fn listen(
             return;
         };
         moved.update(cx, |view, cx| {
-            if let Some(from) = &view.drag_from {
+            // A drag that began in a variable's field stays there.
+            let in_formula = view.variables.focus().is_none();
+            if let Some(from) = view.drag_from.as_ref().filter(|_| in_formula) {
                 view.editor.drag(from, &to);
                 cx.notify();
             }

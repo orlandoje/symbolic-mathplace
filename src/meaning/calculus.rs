@@ -5,6 +5,8 @@ use super::*;
 
 impl Parser<'_> {
     pub(super) fn differentiate(&mut self, index: usize, d: Derivative) -> Result<String> {
+        let outer = self.bound.len();
+        self.bind(&d.variable);
         let operand = if d.operand_start < self.row[index].slots()[0].len() {
             let mut numerator = self.child(index, 0);
             numerator.pos = d.operand_start;
@@ -14,6 +16,7 @@ impl Parser<'_> {
         } else {
             return fail(Msg::NothingToDifferentiate);
         };
+        self.bound.truncate(outer);
         let variable = d.variable;
         let order = d.order;
         Ok(format!("D[{operand}, {{{variable}, {order}}}]"))
@@ -45,21 +48,27 @@ impl Parser<'_> {
                 slot: Some(child.path),
             });
         }
-        let value = Parser::new(child.row, child.path.clone(), start, child.row.len()).all()?;
+        let value = self
+            .over(child.row, child.path.clone(), start, child.row.len())
+            .all()?;
         Ok((name, value))
     }
 
     pub(super) fn big_op(&mut self, index: usize, op: char) -> Result<String> {
         let (variable, start) = self.bound(index, 0, '=')?;
         let end = self.child(index, 1).all()?;
-        let body = self.child(index, 2).all()?;
+        let mut body = self.child(index, 2);
+        body.bind(&variable);
+        let body = body.all()?;
         let head = if op == '∑' { "Sum" } else { "Product" };
         Ok(format!("{head}[{body}, {{{variable}, {start}, {end}}}]"))
     }
 
     pub(super) fn limit(&mut self, index: usize) -> Result<String> {
         let (variable, target) = self.bound(index, 0, '→')?;
-        let body = self.child(index, 1).all()?;
+        let mut body = self.child(index, 1);
+        body.bind(&variable);
+        let body = body.all()?;
         Ok(format!("Limit[{body}, Rule[{variable}, {target}]]"))
     }
 
@@ -71,13 +80,15 @@ impl Parser<'_> {
         let (integrand, variable) = if let Some((variable, end)) = differential(body) {
             let mut inside = self.child(index, 2);
             inside.end = end;
+            inside.bind(&variable);
             let integrand = if end == 0 { "1".into() } else { inside.all()? };
             (integrand, variable)
         } else if let [Node::Frac { num, .. }] = &body[..]
             && let Some((variable, end)) = differential(num)
         {
             // ∫ dx / x
-            let fraction = self.child(index, 2);
+            let mut fraction = self.child(index, 2);
+            fraction.bind(&variable);
             let mut num = fraction.child(0, 0);
             num.end = end;
             let num = if end == 0 { "1".into() } else { num.all()? };

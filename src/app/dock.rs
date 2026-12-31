@@ -10,8 +10,9 @@ use crate::{commands::Panel, i18n::Msg};
 impl View {
     pub(super) fn dock(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let panel = self.panel?;
-        let body = match panel {
-            Panel::Symbols => self.symbol_panel(cx),
+        let (body, width) = match panel {
+            Panel::Variables => (self.variables_panel(cx).into_any_element(), VARIABLES_WIDTH),
+            Panel::Symbols => (self.symbol_panel(cx).into_any_element(), DOCK_WIDTH),
         };
         let close = div()
             .id("close-panel")
@@ -23,7 +24,7 @@ impl View {
                 MouseButton::Left,
                 cx.listener(|view, _: &MouseDownEvent, _, cx| {
                     if view.palette.is_none() && view.matrix_picker.is_none() {
-                        view.panel = None;
+                        view.show_panel(None);
                     }
                     cx.stop_propagation();
                     cx.notify();
@@ -37,7 +38,7 @@ impl View {
                 .absolute()
                 .top_0()
                 .right_0()
-                .w(px(DOCK_WIDTH))
+                .w(px(width))
                 .h_full()
                 .occlude()
                 // A click on the dock is not a click on the formula under it.

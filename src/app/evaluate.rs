@@ -14,16 +14,21 @@ impl View {
             }
             return;
         }
-        let expression = match meaning::expression(&self.editor.root) {
-            Ok(expression) => expression,
+        let read = meaning::read(&self.editor.root, &self.variables.definitions());
+        let reading = match read {
+            Ok(reading) => reading,
             Err(error) => {
                 if let Some(path) = error.slot {
+                    self.variables.unfocus();
                     self.editor.click(Caret { path, index: 0 });
                 }
                 self.evaluation = Evaluation::Failed(error.message);
                 return;
             }
         };
+        let expression = reading.expression;
+        self.notice =
+            (!reading.kept.is_empty()).then(|| Msg::AlsoVariables(reading.kept.join(", ")));
         self.evaluation = Evaluation::Running;
         self.busy = true;
         let version = self.version;

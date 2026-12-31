@@ -25,10 +25,13 @@ pub(super) fn paint(
     let state = view.read(cx);
     let font = state.font;
     let editor = &state.editor;
+    // While a variable's field has the caret, the formula shows none.
+    let focused = state.variables.focus().is_none();
     let selection = editor
         .selection()
+        .filter(|_| focused)
         .and_then(|range| layout.selection_box(&editor.caret.path, range));
-    let caret = layout.caret_line(&editor.caret);
+    let caret = focused.then(|| layout.caret_line(&editor.caret)).flatten();
     let caret_matrix = editor.matrix_at_caret().map(|(at, _, _)| at);
     let mouse = state.mouse;
     // The formula and its result are centered together.
@@ -40,12 +43,8 @@ pub(super) fn paint(
         bounds.center().x - px(layout.width / 2.0),
         top + px(layout.ascent),
     );
-    let at = |x: f32, y: f32| origin + point(px(x), px(y));
 
-    if let Some((left, right, top, bottom)) = selection {
-        let highlight = Bounds::new(at(left, top), size(px(right - left), px(bottom - top)));
-        window.paint_quad(fill(highlight, rgb(SURFACE2)));
-    }
+    paint_selection(selection, origin, window);
     paint_formula(&layout, origin, font, window);
     if let Some(result) = result {
         let line = px(layout.descent + GAP / 2.0);
@@ -67,11 +66,38 @@ pub(super) fn paint(
     for (_, handle) in layout.active_handles(caret_matrix.as_ref(), pointer) {
         paint_handle(&handle, origin, window);
     }
+    paint_caret(caret, origin, window);
+    super::mouse::listen(view, layout, origin, bounds, window);
+}
+
+/// The highlight behind a selection, given as `Layout::selection_box` does.
+pub(super) fn paint_selection(
+    selection: Option<(f32, f32, f32, f32)>,
+    origin: Point<Pixels>,
+    window: &mut Window,
+) {
+    if let Some((left, right, top, bottom)) = selection {
+        let highlight = Bounds::new(
+            origin + point(px(left), px(top)),
+            size(px(right - left), px(bottom - top)),
+        );
+        window.paint_quad(fill(highlight, rgb(SURFACE2)));
+    }
+}
+
+/// The caret line, given as `Layout::caret_line` does.
+pub(super) fn paint_caret(
+    caret: Option<(f32, f32, f32)>,
+    origin: Point<Pixels>,
+    window: &mut Window,
+) {
     if let Some((x, top, bottom)) = caret {
-        let line = Bounds::new(at(x - 1.0, top), size(px(2.0), px(bottom - top)));
+        let line = Bounds::new(
+            origin + point(px(x - 1.0), px(top)),
+            size(px(2.0), px(bottom - top)),
+        );
         window.paint_quad(fill(line, rgb(ROSEWATER)));
     }
-    super::mouse::listen(view, layout, origin, bounds, window);
 }
 
 /// A row or column button: a rounded square with a plus (add) or a minus (remove).

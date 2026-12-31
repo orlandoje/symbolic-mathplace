@@ -30,6 +30,19 @@ const WORDS: [&str; 12] = [
 ];
 
 impl Editor {
+    /// An editor of what is already written, the caret at its end.
+    pub fn of(root: Row) -> Self {
+        let caret = Caret {
+            path: Vec::new(),
+            index: root.len(),
+        };
+        Self {
+            root,
+            caret,
+            ..Self::default()
+        }
+    }
+
     /// Handles a key; returns false if the editor has no use for it.
     pub fn key(&mut self, key: Key) -> bool {
         if let (true, Some(change)) = (key.alt && !key.control, alt_chord(&key)) {

@@ -4,6 +4,7 @@
 use crate::editor::{Editor, Relative};
 use crate::i18n::{CommandId, Msg};
 use crate::symbols::{SYMBOLS, Symbol, SymbolGroup};
+use crate::variables::VariableAction;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
@@ -15,6 +16,8 @@ pub enum Action {
     ToggleToolbars,
     /// Opens or closes a side panel; the view's.
     TogglePanel(Panel),
+    /// Changes the list of variables; the view's.
+    Variable(VariableAction),
     /// Opens the size picker (the toolbar's Matrix button); the view's.
     PickMatrix,
     /// Reshapes the matrix the caret is in.
@@ -97,8 +100,11 @@ pub fn symbol_panel(group: SymbolGroup) -> impl Iterator<Item = &'static Command
 /// Runs an action that only changes the formula; `Evaluate` is the view's.
 pub fn apply(editor: &mut Editor, action: Action) {
     match action {
-        Action::Evaluate | Action::ToggleToolbars | Action::TogglePanel(_) | Action::PickMatrix => {
-        }
+        Action::Evaluate
+        | Action::ToggleToolbars
+        | Action::TogglePanel(_)
+        | Action::Variable(_)
+        | Action::PickMatrix => {}
         Action::Matrix(change) => {
             editor.matrix_relative(change);
         }

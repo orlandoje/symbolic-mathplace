@@ -13,6 +13,7 @@ mod rail;
 mod symbols;
 mod theme;
 mod toolbar;
+mod variables;
 
 pub use theme::{UI_FONT, UI_FONT_FAMILY};
 
@@ -30,6 +31,7 @@ use crate::{
     kernel::Answer,
     layout::Engine,
     model::Caret,
+    variables::Variables,
 };
 use theme::*;
 
@@ -45,6 +47,11 @@ pub struct View {
     font: FontId,
     focus: FocusHandle,
     editor: Editor,
+    /// The variables and their panel; while one of its fields has the caret, keys and
+    /// commands go there instead of to the formula.
+    variables: Variables,
+    /// Said beside the result of the last evaluation.
+    notice: Option<Msg>,
     /// Where the mouse button went down, while it is held.
     drag_from: Option<Caret>,
     evaluation: Evaluation,
@@ -71,6 +78,8 @@ impl View {
             font,
             focus: cx.focus_handle(),
             editor: Editor::default(),
+            variables: Variables::default(),
+            notice: None,
             drag_from: None,
             evaluation: Evaluation::None,
             palette: None,
@@ -113,6 +122,10 @@ impl Render for View {
             Evaluation::Done(Answer::Formula(_)) => None,
         };
         let (status_text, status_color) = status.unwrap_or((String::new(), SUBTEXT));
+        let notice = match self.evaluation {
+            Evaluation::Done(_) => self.notice.as_ref().map(Msg::text),
+            _ => None,
+        };
         div()
             .size_full()
             .flex()
@@ -155,7 +168,15 @@ impl Render for View {
                     .justify_between()
                     .px(px(16.0))
                     .py(px(10.0))
-                    .child(div().text_color(rgb(status_color)).child(status_text))
+                    .gap(px(16.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .child(div().text_color(rgb(status_color)).child(status_text))
+                            .children(notice.map(|n| div().text_color(rgb(SUBTEXT)).child(n))),
+                    )
                     .child(
                         div()
                             .text_color(rgb(SUBTEXT))

@@ -3,11 +3,12 @@
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Panel {
+    Variables,
     Symbols,
 }
 
 /// The rail's tabs, top to bottom.
-pub const PANELS: [Panel; 1] = [Panel::Symbols];
+pub const PANELS: [Panel; 2] = [Panel::Variables, Panel::Symbols];
 
 impl Panel {
     /// The panel open after `self` is asked for: it, or none if it already was.

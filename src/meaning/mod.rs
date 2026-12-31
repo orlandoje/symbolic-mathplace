@@ -3,6 +3,7 @@
 
 use crate::i18n::Msg;
 use crate::model::{Node, Path, Row, function_at};
+use std::cell::RefCell;
 
 #[derive(Debug, PartialEq)]
 pub struct Error {
@@ -20,33 +21,76 @@ fn fail<T>(message: Msg) -> Result<T> {
     })
 }
 
-/// The Wolfram expression for a whole formula.
-pub fn expression(row: &Row) -> Result<String> {
-    // Every `±` is read as `+`, then as `−`.
-    let (mut plus, mut minus) = (row.clone(), row.clone());
-    if !choose_sign(&mut plus, '+') {
-        return one_reading(row);
-    }
-    choose_sign(&mut minus, '-');
-    let (first, second) = (one_reading(&plus)?, one_reading(&minus)?);
-    let relation = row.iter().any(|n| relation_head(n).is_some());
-    let head = if relation { "Or" } else { "mpEither" };
-    Ok(format!("{head}[{first}, {second}]"))
+/// A switched-on variable: the name's engine symbol, the name as the user reads it,
+/// and its value.
+pub struct Definition<'a> {
+    pub symbol: String,
+    pub label: String,
+    pub value: &'a Row,
 }
 
-/// Replaces every `±` in the row and its slots; false if there was none.
-fn choose_sign(row: &mut Row, sign: char) -> bool {
-    let mut found = false;
+/// A formula as read for the engine.
+#[derive(Debug)]
+pub struct Reading {
+    pub expression: String,
+    /// Variables left as symbols because an operator is about them.
+    pub kept: Vec<String>,
+}
+
+/// Past this length an expression no longer fits on the engine's command line; values
+/// that use each other twice grow that fast.
+const LONGEST: usize = 60_000;
+
+/// What the names mean while reading.
+struct Scope<'a> {
+    definitions: &'a [Definition<'a>],
+    /// Which sign every `±` is read as.
+    sign: Option<char>,
+    kept: RefCell<Vec<String>>,
+}
+
+/// The Wolfram expression for a formula on its own.
+#[cfg(test)]
+pub fn expression(row: &Row) -> Result<String> {
+    Ok(read(row, &[])?.expression)
+}
+
+/// The Wolfram expression for a whole formula, variables replaced by their values.
+pub fn read(row: &Row, definitions: &[Definition]) -> Result<Reading> {
+    let signed = has_sign(row) || definitions.iter().any(|d| has_sign(d.value));
+    if !signed {
+        return one_reading(row, definitions, None);
+    }
+    // Every `±` is read as `+`, then as `−`.
+    let first = one_reading(row, definitions, Some('+'))?;
+    let second = one_reading(row, definitions, Some('-'))?;
+    // A `±` in a value the formula does not use makes no difference.
+    if first.expression == second.expression {
+        return Ok(first);
+    }
+    let relation = row.iter().any(|n| relation_head(n).is_some());
+    let head = if relation { "Or" } else { "mpEither" };
+    Ok(Reading {
+        expression: format!("{head}[{}, {}]", first.expression, second.expression),
+        kept: first.kept,
+    })
+}
+
+fn has_sign(row: &Row) -> bool {
+    row.iter()
+        .any(|n| *n == Node::Sym('±') || n.slots().into_iter().any(has_sign))
+}
+
+/// Replaces every `±` in the row and its slots.
+fn choose_sign(row: &mut Row, sign: char) {
     for node in row {
         if *node == Node::Sym('±') {
             *node = Node::Sym(sign);
-            found = true;
         }
         for slot in 0..node.slots().len() {
-            found |= choose_sign(node.slot_mut(slot), sign);
+            choose_sign(node.slot_mut(slot), sign);
         }
     }
-    found
 }
 
 /// The Wolfram head of a relation.
@@ -62,22 +106,36 @@ fn relation_head(node: &Node) -> Option<&'static str> {
     })
 }
 
-fn one_reading(row: &Row) -> Result<String> {
+fn one_reading(row: &Row, definitions: &[Definition], sign: Option<char>) -> Result<Reading> {
+    let scope = Scope {
+        definitions,
+        sign,
+        kept: RefCell::default(),
+    };
+    let mut row = row.clone();
+    if let Some(sign) = sign {
+        choose_sign(&mut row, sign);
+    }
     let relations: Vec<(usize, &str)> = row
         .iter()
         .enumerate()
         .filter_map(|(i, node)| Some((i, relation_head(node)?)))
         .collect();
     let path = Path::new();
-    match relations[..] {
-        [] => Parser::new(row, path, 0, row.len()).all(),
+    let part = |from, to| Parser::new(&row, path.clone(), from, to, &scope).all();
+    let expression = match relations[..] {
+        [] => part(0, row.len())?,
         [(at, head)] => {
-            let left = Parser::new(row, path.clone(), 0, at).all()?;
-            let right = Parser::new(row, path, at + 1, row.len()).all()?;
-            Ok(format!("{head}[{left}, {right}]"))
+            let left = part(0, at)?;
+            let right = part(at + 1, row.len())?;
+            format!("{head}[{left}, {right}]")
         }
-        _ => fail(Msg::OnlyOneRelation),
-    }
+        _ => return fail(Msg::OnlyOneRelation),
+    };
+    Ok(Reading {
+        expression,
+        kept: scope.kept.take(),
+    })
 }
 
 /// Reads the nodes `pos..end` of one row.
@@ -86,16 +144,91 @@ struct Parser<'a> {
     path: Path,
     pos: usize,
     end: usize,
+    scope: &'a Scope<'a>,
+    /// Names an operator around this place is about, which stay symbols.
+    bound: Vec<String>,
+    /// The variables whose values are being read, to catch circles.
+    reading: Vec<String>,
 }
 
 impl<'a> Parser<'a> {
-    pub(super) fn new(row: &'a Row, path: Path, pos: usize, end: usize) -> Self {
+    fn new(row: &'a Row, path: Path, pos: usize, end: usize, scope: &'a Scope<'a>) -> Self {
         Self {
             row,
             path,
             pos,
             end,
+            scope,
+            bound: Vec::new(),
+            reading: Vec::new(),
         }
+    }
+
+    /// Another part of the formula, read under the same operators.
+    fn over(&self, row: &'a Row, path: Path, pos: usize, end: usize) -> Parser<'a> {
+        Parser {
+            bound: self.bound.clone(),
+            reading: self.reading.clone(),
+            ..Parser::new(row, path, pos, end, self.scope)
+        }
+    }
+
+    /// Keeps `name` a symbol from here on: an operator is about it.
+    pub(super) fn bind(&mut self, name: &str) {
+        if let Some(definition) = self.definition(name) {
+            let mut kept = self.scope.kept.borrow_mut();
+            if !kept.contains(&definition.label) {
+                kept.push(definition.label.clone());
+            }
+        }
+        self.bound.push(name.into());
+    }
+
+    fn definition(&self, symbol: &str) -> Option<&'a Definition<'a>> {
+        self.scope.definitions.iter().find(|d| d.symbol == symbol)
+    }
+
+    /// What a name stands for here: its value if it is a variable, else itself.
+    pub(super) fn name(&self, symbol: String) -> Result<String> {
+        let bound = self.bound.contains(&symbol);
+        let Some(definition) = self.definition(&symbol).filter(|_| !bound) else {
+            return Ok(symbol);
+        };
+        let label = definition.label.clone();
+        if self.reading.contains(&symbol) {
+            return fail(Msg::CircularDefinition(label));
+        }
+        if definition.value.is_empty() {
+            return fail(Msg::NoValue(label));
+        }
+        if definition.value.iter().any(|n| relation_head(n).is_some()) {
+            return in_variable(label, fail(Msg::ValueIsRelation));
+        }
+        // A value is read with its own copy, so that the sign can be chosen in it.
+        let mut row = definition.value.clone();
+        if let Some(sign) = self.scope.sign {
+            choose_sign(&mut row, sign);
+        }
+        let scope = Scope {
+            definitions: self.scope.definitions,
+            sign: self.scope.sign,
+            kept: RefCell::default(),
+        };
+        let mut value = Parser::new(&row, Path::new(), 0, row.len(), &scope);
+        value.bound = self.bound.clone();
+        value.reading = self.reading.clone();
+        value.reading.push(symbol);
+        let value = in_variable(label, value.all())?;
+        let mut kept = self.scope.kept.borrow_mut();
+        for name in scope.kept.take() {
+            if !kept.contains(&name) {
+                kept.push(name);
+            }
+        }
+        if value.len() > LONGEST {
+            return fail(Msg::ExpressionTooLarge);
+        }
+        Ok(value)
     }
 
     /// A parser for slot `slot` of the node at `index`.
@@ -103,7 +236,7 @@ impl<'a> Parser<'a> {
         let child = self.row[index].slots()[slot];
         let mut path = self.path.clone();
         path.push((index, slot));
-        Parser::new(child, path, 0, child.len())
+        self.over(child, path, 0, child.len())
     }
 
     pub(super) fn peek(&self) -> Option<&'a Node> {
@@ -152,7 +285,27 @@ impl<'a> Parser<'a> {
     }
 }
 
-pub(crate) use names::name_at;
+/// Says which variable's value an error is about. Its slot is not one of the formula's.
+fn in_variable<T>(name: String, result: Result<T>) -> Result<T> {
+    result.map_err(|error| {
+        let message = match error.message {
+            already @ (Msg::InVariable { .. }
+            | Msg::CircularDefinition(_)
+            | Msg::NoValue(_)
+            | Msg::ExpressionTooLarge) => already,
+            other => Msg::InVariable {
+                name,
+                error: Box::new(other),
+            },
+        };
+        Error {
+            message,
+            slot: None,
+        }
+    })
+}
+
+pub use names::whole_name;
 
 fn variable(c: char) -> String {
     // These capitals already mean something to Wolfram.
