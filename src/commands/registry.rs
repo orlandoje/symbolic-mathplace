@@ -18,7 +18,7 @@ const fn command(
     }
 }
 
-pub static COMMANDS: [Command; 26] = [
+pub static COMMANDS: [Command; 30] = [
     command(
         CommandId::Evaluate,
         Some(Group::Edit),
@@ -91,6 +91,18 @@ pub static COMMANDS: [Command; 26] = [
         Action::Type("mat"),
     ),
     command(
+        CommandId::Vector,
+        Some(Group::Templates),
+        "vec",
+        Action::Type("vec"),
+    ),
+    command(
+        CommandId::AbsoluteValue,
+        Some(Group::Templates),
+        "|",
+        Action::Type("|"),
+    ),
+    command(
         CommandId::AddRow,
         None,
         "Alt+↓",
@@ -149,5 +161,17 @@ pub static COMMANDS: [Command; 26] = [
         Some(Group::Symbols),
         "inf",
         Action::Type("inf"),
+    ),
+    command(
+        CommandId::DotProduct,
+        Some(Group::Symbols),
+        "dot",
+        Action::Type("dot"),
+    ),
+    command(
+        CommandId::CrossProduct,
+        Some(Group::Symbols),
+        "cross",
+        Action::Type("cross"),
     ),
 ];

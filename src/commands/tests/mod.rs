@@ -31,6 +31,7 @@ fn made_by(node: &Node) -> Option<CommandId> {
         Node::BigOp { .. } => Some(CommandId::Product),
         Node::Limit { .. } => Some(CommandId::Limit),
         Node::Matrix { .. } => Some(CommandId::Matrix),
+        Node::Vector { .. } => Some(CommandId::Vector),
     }
 }
 

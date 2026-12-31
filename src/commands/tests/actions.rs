@@ -45,6 +45,10 @@ fn every_template_command_makes_its_template() {
         CommandId::Matrix => matches!(node, Node::Matrix { .. }),
         CommandId::Pi => *node == Node::Sym('π'),
         CommandId::Infinity => *node == Node::Sym('∞'),
+        CommandId::Vector => matches!(node, Node::Vector { .. }),
+        CommandId::AbsoluteValue => matches!(node, Node::Fence { open: '|', .. }),
+        CommandId::DotProduct => *node == Node::Sym('·'),
+        CommandId::CrossProduct => *node == Node::Sym('×'),
         other => panic!("{other:?} is not a template"),
     };
     for command in COMMANDS

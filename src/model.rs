@@ -44,6 +44,10 @@ pub enum Node {
         sub: Row,
         body: Row,
     },
+    /// A symbolic vector: an arrow over its name.
+    Vector {
+        body: Row,
+    },
     /// A grid of cells, row by row; a row holds `cols` cells.
     Matrix {
         cols: usize,
@@ -78,7 +82,7 @@ impl Node {
             Node::Root { index, body } => vec![index, body],
             Node::Sup { exp } => vec![exp],
             Node::Sub { sub } => vec![sub],
-            Node::Sqrt { body } | Node::Fence { body, .. } => vec![body],
+            Node::Sqrt { body } | Node::Fence { body, .. } | Node::Vector { body } => vec![body],
             Node::Integral { lower, upper, body }
             | Node::BigOp {
                 lower, upper, body, ..
@@ -98,7 +102,7 @@ impl Node {
             (Node::Root { body, .. }, 1) => body,
             (Node::Sup { exp }, 0) => exp,
             (Node::Sub { sub }, 0) => sub,
-            (Node::Sqrt { body } | Node::Fence { body, .. }, 0) => body,
+            (Node::Sqrt { body } | Node::Fence { body, .. } | Node::Vector { body }, 0) => body,
             (Node::Integral { lower, .. } | Node::BigOp { lower, .. }, 0) => lower,
             (Node::Integral { upper, .. } | Node::BigOp { upper, .. }, 1) => upper,
             (Node::Integral { body, .. } | Node::BigOp { body, .. }, 2) => body,
@@ -114,6 +118,7 @@ pub fn closing(open: char) -> char {
     match open {
         '[' => ']',
         '{' => '}',
+        '|' => '|',
         _ => ')',
     }
 }

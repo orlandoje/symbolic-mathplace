@@ -2,6 +2,9 @@
 
 use super::{LIMIT, MARKER};
 
+/// The vector and matrix operations the expression may call.
+const VECTORS: &str = include_str!("vectors.wl");
+
 /// The program around an expression. Strings travel as code points because
 /// `wolframscript` garbles other than ASCII output.
 pub(super) fn program(expression: &str) -> String {
@@ -15,8 +18,11 @@ enc[SubscriptBox[a_, b_, ___]] := {"sub", enc[a], enc[b]};
 enc[SubsuperscriptBox[a_, b_, c_, ___]] := {"subsup", enc[a], enc[b], enc[c]};
 enc[SqrtBox[a_, ___]] := {"sqrt", enc[a]};
 enc[GridBox[rows_List, ___]] := {"grid", Map[enc, rows, {2}]};
+enc[OverscriptBox[a_, "\[RightVector]", ___]] := {"vec", enc[a]};
+enc[TemplateBox[{a_}, "Abs", ___]] := {"abs", enc[a]};
 enc[_] := Throw["failed", "enc"];
-box[x_] := ToBoxes[If[MatrixQ[x], MatrixForm[x], x], TraditionalForm];
+box[x_] := ToBoxes[Which[MatrixQ[x], MatrixForm[x], VectorQ[x] && x =!= {}, mpList[x], True, x],
+  TraditionalForm];
 list[items_] := RowBox[{"{", RowBox[Riffle[items, ","]], "}"}];
 solution[rules_] := Module[{equations = box /@ (rules /. Rule -> Equal)},
   If[Length[equations] == 1, First[equations], list[equations]]];
@@ -29,13 +35,13 @@ answer := Module[{value, boxes},
     MatchQ[value, {{__Rule} ..}],
       If[Length[value] == 1, solution[First[value]], list[solution /@ value]],
     True, box[value]];
-  {Catch[enc[boxes], "enc"], ToString[value, InputForm, CharacterEncoding -> "PrintableASCII"]}];
-result = TimeConstrained[answer, LIMIT, "timeout"];
+  {Catch[enc[boxes], "enc"], ToString[mpReadable[value], InputForm, CharacterEncoding -> "PrintableASCII"]}];
+result = TimeConstrained[Catch[answer, "mp"], LIMIT, "timeout"];
 WriteString["stdout", "\nMARKER" <> ExportString[result, "RawJSON", "Compact" -> True] <> "\n"];
 "#;
-    TEMPLATE
+    let template = TEMPLATE
         .replace("LIMIT", &LIMIT.to_string())
-        .replace("MARKER", MARKER)
-        // Last, so that nothing in the expression is replaced.
-        .replace("EXPRESSION", expression)
+        .replace("MARKER", MARKER);
+    // Last, so that nothing in the expression is replaced.
+    format!("{VECTORS}{}", template.replace("EXPRESSION", expression))
 }

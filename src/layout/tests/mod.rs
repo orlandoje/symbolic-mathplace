@@ -272,3 +272,4 @@ fn a_root_index_sits_in_the_crook_of_the_sign() {
         assert!(index.ascent < body.ascent);
     }
 }
+mod vectors;

@@ -123,9 +123,53 @@ fn variable(c: char) -> String {
     }
 }
 
+/// Whether a value may hold a vector or matrix, which plain `Times` and `Plus` would
+/// take entry by entry. Only tokens written here are looked at.
+fn arrays(value: &str) -> bool {
+    value.contains("List[") || value.contains("mp")
+}
+
+/// Whether a value is a number for certain: nothing in it is a vector or matrix
+/// outside a dot product or a length.
+fn scalar(value: &str) -> bool {
+    let mut rest = value.to_string();
+    while let Some(at) = ["mpDot[", "mpAbs["].iter().find_map(|head| rest.find(head)) {
+        let mut depth = 0;
+        let end = rest[at..].find(|c| {
+            depth += i32::from(c == '[') - i32::from(c == ']');
+            c == ']' && depth == 0
+        });
+        let Some(end) = end else { break };
+        rest.replace_range(at..=at + end, "0");
+    }
+    !["List[", "mpVec[", "mpCross["]
+        .iter()
+        .any(|token| rest.contains(token))
+}
+
+/// An argument that must not be a symbolic vector, such as that of a root.
+fn not_vector(value: String) -> String {
+    if arrays(&value) {
+        format!("mpNumber[{value}]")
+    } else {
+        value
+    }
+}
+
+/// `head[values]`, or the engine's own version of it (`mp` + head) when vectors or
+/// matrices may be among them.
+fn call(head: &str, values: &[String]) -> String {
+    let prefix = if values.iter().any(|v| arrays(v)) {
+        "mp"
+    } else {
+        ""
+    };
+    format!("{prefix}{head}[{}]", values.join(", "))
+}
+
 fn negate(negative: bool, value: String) -> String {
     if negative {
-        format!("Times[-1, {value}]")
+        call("Times", &["-1".into(), value])
     } else {
         value
     }
@@ -135,7 +179,7 @@ fn join(head: &str, mut values: Vec<String>) -> String {
     if values.len() == 1 {
         values.remove(0)
     } else {
-        format!("{head}[{}]", values.join(", "))
+        call(head, &values)
     }
 }
 

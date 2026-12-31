@@ -51,6 +51,13 @@ impl Command {
             }],
             Pi => syms("π"),
             Infinity => syms("∞"),
+            Vector => vec![Node::Vector { body: syms("a") }],
+            AbsoluteValue => vec![Node::Fence {
+                open: '|',
+                body: syms("x"),
+            }],
+            DotProduct => syms("·"),
+            CrossProduct => syms("×"),
         })
     }
 }

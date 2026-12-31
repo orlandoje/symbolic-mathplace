@@ -35,6 +35,7 @@ fn every_template_has_a_command_and_a_button() {
             sub: vec![],
             body: vec![],
         },
+        Node::Vector { body: vec![] },
     ];
     for node in samples {
         let id = made_by(&node).expect("a template has a command");
@@ -51,8 +52,16 @@ fn the_toolbar_is_grouped_in_order() {
         ids(Group::Edit),
         [CommandId::Evaluate, CommandId::Undo, CommandId::Redo]
     );
-    assert_eq!(ids(Group::Templates).len(), 10);
-    assert_eq!(ids(Group::Symbols), [CommandId::Pi, CommandId::Infinity]);
+    assert_eq!(ids(Group::Templates).len(), 12);
+    assert_eq!(
+        ids(Group::Symbols),
+        [
+            CommandId::Pi,
+            CommandId::Infinity,
+            CommandId::DotProduct,
+            CommandId::CrossProduct
+        ]
+    );
     // Every command's id appears once.
     for command in COMMANDS.iter() {
         assert_eq!(COMMANDS.iter().filter(|c| c.id == command.id).count(), 1);

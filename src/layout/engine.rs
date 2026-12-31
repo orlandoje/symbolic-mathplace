@@ -177,6 +177,7 @@ impl<'a> Engine<'a> {
             Node::Sqrt { body } => self.root(&cx, None, body),
             Node::Root { index, body } => self.root(&cx, Some(index), body),
             Node::Fence { open, body } => self.fence(&cx, open, body),
+            Node::Vector { body } => self.vector(&cx, body),
             Node::Matrix { cols, cells } => self.matrix(&cx, cols, cells),
             Node::BigOp {
                 op,
@@ -223,5 +224,8 @@ pub(super) fn italic(c: char) -> char {
 }
 
 pub(super) fn is_operator(node: &Node) -> bool {
-    matches!(node, Node::Sym('+' | '-' | '=' | '<' | '>' | '*'))
+    matches!(
+        node,
+        Node::Sym('+' | '-' | '=' | '<' | '>' | '*' | '·' | '×')
+    )
 }
