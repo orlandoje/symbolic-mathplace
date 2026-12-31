@@ -93,6 +93,11 @@ fn choose_sign(row: &mut Row, sign: char) {
     }
 }
 
+/// Whether the node makes what it is in an equation or inequality.
+pub fn is_relation(node: &Node) -> bool {
+    relation_head(node).is_some()
+}
+
 /// The Wolfram head of a relation.
 fn relation_head(node: &Node) -> Option<&'static str> {
     Some(match node {

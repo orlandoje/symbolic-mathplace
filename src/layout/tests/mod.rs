@@ -228,6 +228,21 @@ fn only_binary_operators_are_spaced() {
 }
 
 #[test]
+fn colon_equals_is_spaced_as_one_sign() {
+    let engine = Engine::new(FONT).unwrap();
+    let stops = |text: &str| {
+        let row: Row = text.chars().map(Node::Sym).collect();
+        engine.layout(&row, SIZE).slots[0].stops.clone()
+    };
+    let spaced = stops("a:=2");
+    let (colon, equals) = (spaced[2] - spaced[1], spaced[3] - spaced[2]);
+    // Each half has its space on the outside only.
+    assert!(colon > stops(":")[1] + 1.0);
+    assert!(equals > stops("=")[1] + 1.0);
+    assert!(colon + equals < stops(":")[1] + stops("a=2")[2] - stops("a=2")[1] + 1.0);
+}
+
+#[test]
 fn a_script_without_a_base_shows_a_box() {
     let engine = Engine::new(FONT).unwrap();
     let boxes = |row: Row| engine.layout(&row, SIZE).placeholders.len();

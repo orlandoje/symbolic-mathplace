@@ -3,10 +3,48 @@
 use gpui::Context;
 
 use super::{Evaluation, View};
-use crate::{i18n::Msg, kernel, meaning, model::Caret};
+use crate::{
+    i18n::Msg,
+    kernel, meaning,
+    model::Caret,
+    variables::{self, Assignment},
+};
 
 impl View {
+    /// Says why the formula cannot be read, moving the caret to the empty slot if that is why.
+    fn refuse(&mut self, error: meaning::Error) {
+        if let Some(path) = error.slot {
+            self.variables.unfocus();
+            self.editor.click(Caret { path, index: 0 });
+        }
+        self.evaluation = Evaluation::Failed(error.message);
+    }
+
+    /// Stores the variable and clears the formula; the formula's own undo brings it back.
+    fn define(&mut self, assignment: Assignment) {
+        let mut row = 0;
+        self.track_variables(|variables| row = variables.define(assignment));
+        self.variables.unfocus();
+        self.edit(|editor| {
+            editor.clear();
+            true
+        });
+        // The panel may be closed, so what is wrong with the row is said here too.
+        self.evaluation = match self.variables.error(row) {
+            Some(message) => Evaluation::Failed(message),
+            None => Evaluation::None,
+        };
+    }
+
     pub(super) fn evaluate(&mut self, cx: &mut Context<Self>) {
+        // `name := value` needs no engine.
+        if let Some(assignment) = variables::assignment(&self.editor.root) {
+            match assignment {
+                Ok(assignment) => self.define(assignment),
+                Err(error) => self.refuse(error),
+            }
+            return;
+        }
         // One engine at a time: its licence allows only a few.
         if self.busy {
             if !matches!(self.evaluation, Evaluation::Running) {
@@ -17,14 +55,7 @@ impl View {
         let read = meaning::read(&self.editor.root, &self.variables.definitions());
         let reading = match read {
             Ok(reading) => reading,
-            Err(error) => {
-                if let Some(path) = error.slot {
-                    self.variables.unfocus();
-                    self.editor.click(Caret { path, index: 0 });
-                }
-                self.evaluation = Evaluation::Failed(error.message);
-                return;
-            }
+            Err(error) => return self.refuse(error),
         };
         let expression = reading.expression;
         self.notice =

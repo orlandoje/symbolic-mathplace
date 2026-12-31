@@ -35,6 +35,7 @@ pub enum CommandId {
     CrossProduct,
     SymbolPanel,
     VariablesPanel,
+    DefineVariable,
     AddVariable,
     RemoveVariable,
     ToggleVariable,

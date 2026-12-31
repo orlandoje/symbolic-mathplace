@@ -21,6 +21,7 @@ impl Command {
             | RemoveColumnRight | SymbolPanel | VariablesPanel | AddVariable | RemoveVariable
             | ToggleVariable => return None,
             Symbol(c) => vec![Node::Sym(c)],
+            DefineVariable => syms("a:=2"),
             Fraction => vec![Node::Frac {
                 num: syms("a"),
                 den: syms("b"),

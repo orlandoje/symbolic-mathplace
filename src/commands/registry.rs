@@ -37,7 +37,7 @@ pub static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
     commands
 });
 
-const OPERATIONS: [Command; 35] = [
+const OPERATIONS: [Command; 36] = [
     command(
         CommandId::Evaluate,
         Some(Group::Edit),
@@ -200,6 +200,7 @@ const OPERATIONS: [Command; 35] = [
         "",
         Action::TogglePanel(Panel::Variables),
     ),
+    command(CommandId::DefineVariable, None, ":=", Action::Type(":=")),
     command(
         CommandId::AddVariable,
         None,

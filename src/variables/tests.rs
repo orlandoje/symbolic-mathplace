@@ -193,3 +193,56 @@ fn tab_and_enter_move_the_caret() {
     key(&mut variables, "enter", false);
     assert!(variables.focus().is_none());
 }
+
+fn written(formula: &str) -> Option<Result<Assignment, Msg>> {
+    let mut editor = Editor::default();
+    // A space stands for the Right arrow, which leaves a subscript.
+    for c in formula.chars() {
+        if c == ' ' {
+            editor.key(Key {
+                name: "right",
+                text: None,
+                control: false,
+                shift: false,
+                alt: false,
+            });
+        } else {
+            editor.type_char(c);
+        }
+    }
+    assignment(&editor.root).map(|a| a.map_err(|e| e.message))
+}
+
+#[test]
+fn colon_equals_adds_and_replaces() {
+    let mut variables = Variables::default();
+    let mut define = |formula| variables.define(written(formula).unwrap().unwrap());
+    assert_eq!(define("a:=2"), 0);
+    assert_eq!(define("b_1 :=a/3"), 1);
+    assert_eq!(define("a:=6"), 0);
+    assert_eq!(means(&variables, "a"), "6");
+    variables.toggle(0);
+    variables.define(written("a:=7").unwrap().unwrap());
+    assert!(variables.rows()[0].on);
+    variables.undo();
+    assert_eq!(variables.rows()[0].value, [Node::Sym('6')]);
+}
+
+#[test]
+fn only_colon_equals_assigns() {
+    assert_eq!(written("a=2"), None);
+    for formula in ["2:=a", "e:=2", "ab:=2", ":=2"] {
+        assert_eq!(written(formula), Some(Err(Msg::BadName)), "{formula}");
+    }
+    assert_eq!(written("a:="), Some(Err(Msg::SomethingMissing)));
+    assert_eq!(written("a:=b=1"), Some(Err(Msg::ValueIsRelation)));
+}
+
+#[test]
+fn an_empty_slot_in_an_assignment_is_found_in_the_formula() {
+    // `a:=` and a square root with nothing in it.
+    let mut row: Row = "a:=".chars().map(Node::Sym).collect();
+    row.push(Node::Sqrt { body: Row::new() });
+    let error = assignment(&row).unwrap().unwrap_err();
+    assert_eq!(error.slot, Some(vec![(3, 0)]));
+}

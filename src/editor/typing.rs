@@ -242,7 +242,7 @@ impl Editor {
 
 /// Whether a fraction's numerator stops at this node.
 pub(super) fn is_separator(node: &Node) -> bool {
-    matches!(node, Node::Sym(c) if *c == ',' || is_binary_operator(*c))
+    matches!(node, Node::Sym(c) if matches!(c, ',' | ':') || is_binary_operator(*c))
         || matches!(
             node,
             Node::Integral { .. } | Node::BigOp { .. } | Node::Limit { .. }
