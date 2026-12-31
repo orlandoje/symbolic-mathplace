@@ -23,6 +23,7 @@ fn made_by(node: &Node) -> Option<CommandId> {
         Node::Sup { .. } => Some(CommandId::Power),
         Node::Sub { .. } => Some(CommandId::Index),
         Node::Sqrt { .. } => Some(CommandId::SquareRoot),
+        Node::Root { .. } => Some(CommandId::NthRoot),
         // Brackets are typed, `(` `[` `{`; no command yet.
         Node::Fence { .. } => None,
         Node::Integral { .. } => Some(CommandId::Integral),

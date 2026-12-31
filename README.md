@@ -20,7 +20,7 @@ Run the tests with `cargo test`.
 |---|---|
 | `/` `^` `_` | fraction, power, subscript |
 | `(` `[` `{` | paired brackets |
-| `sqrt` `int` `pi` `inf` | root, integral, π, ∞ |
+| `sqrt` `root` `int` `pi` `inf` | square root, n-th root, integral, π, ∞ |
 | arrows, Home, End, Tab | move; Tab goes to the next empty slot |
 | Shift+arrows, drag, Ctrl+A | select |
 | Ctrl+Z, Ctrl+Y | undo, redo |

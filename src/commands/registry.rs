@@ -18,7 +18,7 @@ const fn command(
     }
 }
 
-pub static COMMANDS: [Command; 25] = [
+pub static COMMANDS: [Command; 26] = [
     command(
         CommandId::Evaluate,
         Some(Group::Edit),
@@ -53,6 +53,12 @@ pub static COMMANDS: [Command; 25] = [
         Some(Group::Templates),
         "sqrt",
         Action::Type("sqrt"),
+    ),
+    command(
+        CommandId::NthRoot,
+        Some(Group::Templates),
+        "root",
+        Action::Type("root"),
     ),
     command(
         CommandId::Integral,

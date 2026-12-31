@@ -102,6 +102,11 @@ impl Parser<'_> {
                 }
             },
             Node::Sqrt { .. } => Ok(format!("Sqrt[{}]", self.child(index, 0).all()?)),
+            Node::Root { .. } => {
+                let n = self.child(index, 0).all()?;
+                let body = self.child(index, 1).all()?;
+                Ok(format!("Power[{body}, Divide[1, {n}]]"))
+            }
             Node::Fence { open: '{', .. } => {
                 let items = self.child(index, 0).list()?;
                 Ok(format!("List[{}]", items.join(", ")))

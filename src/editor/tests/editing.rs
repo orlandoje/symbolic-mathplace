@@ -334,3 +334,47 @@ fn clearing_an_empty_formula_leaves_no_undo_step() {
     editor.redo();
     assert_eq!(show(&editor.root), "x");
 }
+
+#[test]
+fn an_nth_root_has_an_index_and_a_body() {
+    // The index comes first.
+    let mut editor = typed("root3");
+    assert_eq!(show(&editor.root), "root(3,)");
+    press(&mut editor, "right");
+    editor.type_char('x');
+    assert_eq!(show(&editor.root), "root(3,x)");
+    press(&mut editor, "up");
+    editor.type_char('1');
+    press(&mut editor, "down");
+    editor.type_char('y');
+    assert_eq!(show(&editor.root), "root(31,xy)");
+}
+
+#[test]
+fn deleting_in_an_nth_root_follows_the_template_rules() {
+    // An empty root goes at once.
+    let mut editor = typed("root");
+    press(&mut editor, "backspace");
+    assert_eq!(show(&editor.root), "");
+    // At the start of the index it is dissolved, keeping what it held.
+    let mut editor = typed("root");
+    press(&mut editor, "right");
+    editor.type_char('x');
+    press(&mut editor, "left");
+    press(&mut editor, "left");
+    press(&mut editor, "backspace");
+    assert_eq!(show(&editor.root), "x");
+    // Backspace at the start of the body only steps into the index.
+    let mut editor = typed("root3");
+    press(&mut editor, "right");
+    editor.type_char('x');
+    press(&mut editor, "left");
+    press(&mut editor, "backspace");
+    editor.type_char('1');
+    assert_eq!(show(&editor.root), "root(31,x)");
+    // Delete at the end of the body dissolves it.
+    press(&mut editor, "right");
+    press(&mut editor, "right");
+    press(&mut editor, "delete");
+    assert_eq!(show(&editor.root), "31x");
+}

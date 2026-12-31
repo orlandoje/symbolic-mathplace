@@ -44,6 +44,8 @@ fn commands_are_found_by_their_mathematical_and_everyday_names() {
         ("subscript", "Index"),
         ("radical", "Square root"),
         ("sqrt", "Square root"),
+        ("cube root", "n-th root"),
+        ("nth", "n-th root"),
         ("sigma", "Summation"),
         ("sum", "Summation"),
         ("quotient", "Fraction"),

@@ -142,6 +142,13 @@ impl Editor {
         self.caret.index = start;
         match word {
             "sqrt" => self.enter(Node::Sqrt { body: Vec::new() }, 0),
+            "root" => {
+                let node = Node::Root {
+                    index: Vec::new(),
+                    body: Vec::new(),
+                };
+                self.enter(node, 0);
+            }
             "int" => {
                 let integral = Node::Integral {
                     lower: Vec::new(),

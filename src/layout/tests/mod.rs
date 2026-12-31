@@ -251,3 +251,24 @@ fn selection_spans_its_nodes() {
 
 mod matrix;
 mod names;
+
+#[test]
+fn a_root_index_sits_in_the_crook_of_the_sign() {
+    let engine = Engine::new(FONT).unwrap();
+    let syms = |s: &str| s.chars().map(Node::Sym).collect::<Row>();
+    for index in ["3", "n+100"] {
+        let row = vec![Node::Root {
+            index: syms(index),
+            body: syms("x"),
+        }];
+        let l = engine.layout(&row, SIZE);
+        let (index, body) = (slot(&l, &[(0, 0)]), slot(&l, &[(0, 1)]));
+        assert!(index.left >= 0.0 && index.right < body.left);
+        assert!(index.baseline < 0.0, "raised");
+        // Above the bottom of the sign, the lowest of what is drawn.
+        assert!(index.baseline + index.descent < l.descent);
+        assert!(index.baseline - index.ascent >= -l.ascent);
+        // Smaller than the body.
+        assert!(index.ascent < body.ascent);
+    }
+}

@@ -26,6 +26,10 @@ impl Command {
             Power => with("x", Node::Sup { exp: syms("2") }),
             Index => with("x", Node::Sub { sub: syms("n") }),
             SquareRoot => vec![Node::Sqrt { body: syms("x") }],
+            NthRoot => vec![Node::Root {
+                index: syms("n"),
+                body: syms("x"),
+            }],
             Integral => vec![Node::Integral {
                 lower: syms("0"),
                 upper: syms("1"),

@@ -10,6 +10,10 @@ fn every_template_has_a_command_and_a_button() {
         Node::Sup { exp: vec![] },
         Node::Sub { sub: vec![] },
         Node::Sqrt { body: vec![] },
+        Node::Root {
+            index: vec![],
+            body: vec![],
+        },
         Node::Integral {
             lower: vec![],
             upper: vec![],
@@ -47,7 +51,7 @@ fn the_toolbar_is_grouped_in_order() {
         ids(Group::Edit),
         [CommandId::Evaluate, CommandId::Undo, CommandId::Redo]
     );
-    assert_eq!(ids(Group::Templates).len(), 9);
+    assert_eq!(ids(Group::Templates).len(), 10);
     assert_eq!(ids(Group::Symbols), [CommandId::Pi, CommandId::Infinity]);
     // Every command's id appears once.
     for command in COMMANDS.iter() {
