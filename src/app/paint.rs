@@ -25,8 +25,8 @@ pub(super) fn paint(
     let state = view.read(cx);
     let font = state.font;
     let editor = &state.editor;
-    // While a variable's field has the caret, the formula shows none.
-    let focused = state.variables.focus().is_none();
+    // While the variables panel is being worked in, the formula shows no caret.
+    let focused = !state.variables.is_active();
     let selection = editor
         .selection()
         .filter(|_| focused)
@@ -101,7 +101,7 @@ pub(super) fn paint_caret(
 }
 
 /// A row or column button: a rounded square with a plus (add) or a minus (remove).
-fn paint_handle(handle: &Handle, origin: Point<Pixels>, window: &mut Window) {
+pub(super) fn paint_handle(handle: &Handle, origin: Point<Pixels>, window: &mut Window) {
     let at = |x: f32, y: f32| origin + point(px(x), px(y));
     let square = Bounds::new(
         at(handle.x, handle.y),

@@ -57,6 +57,15 @@ pub fn expression(row: &Row) -> Result<String> {
 
 /// The Wolfram expression for a whole formula, variables replaced by their values.
 pub fn read(row: &Row, definitions: &[Definition]) -> Result<Reading> {
+    let reading = read_signs(row, definitions)?;
+    if reading.expression.len() > LONGEST {
+        return fail(Msg::ExpressionTooLarge);
+    }
+    Ok(reading)
+}
+
+/// The formula with each `±` read both ways.
+fn read_signs(row: &Row, definitions: &[Definition]) -> Result<Reading> {
     let signed = has_sign(row) || definitions.iter().any(|d| has_sign(d.value));
     if !signed {
         return one_reading(row, definitions, None);
@@ -214,22 +223,11 @@ impl<'a> Parser<'a> {
         if let Some(sign) = self.scope.sign {
             choose_sign(&mut row, sign);
         }
-        let scope = Scope {
-            definitions: self.scope.definitions,
-            sign: self.scope.sign,
-            kept: RefCell::default(),
-        };
-        let mut value = Parser::new(&row, Path::new(), 0, row.len(), &scope);
+        let mut value = Parser::new(&row, Path::new(), 0, row.len(), self.scope);
         value.bound = self.bound.clone();
         value.reading = self.reading.clone();
         value.reading.push(symbol);
         let value = in_variable(label, value.all())?;
-        let mut kept = self.scope.kept.borrow_mut();
-        for name in scope.kept.take() {
-            if !kept.contains(&name) {
-                kept.push(name);
-            }
-        }
         if value.len() > LONGEST {
             return fail(Msg::ExpressionTooLarge);
         }

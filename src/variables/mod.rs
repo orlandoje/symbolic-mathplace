@@ -1,10 +1,10 @@
-//! The user's variables: the rows of the panel, the field being edited and the panel's
-//! own history. No GPUI types, so all of it is unit-tested.
+//! The user's variables: the rows of the panel and the field being edited. No GPUI
+//! types, so all of it is unit-tested.
 
 use crate::editor::{Editor, Key};
 use crate::i18n::Msg;
 use crate::meaning::{self, Definition, whole_name};
-use crate::model::{Caret, Node, Row};
+use crate::model::{Node, Row};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Variable {
@@ -51,50 +51,13 @@ pub struct Focus {
     pub editor: Editor,
 }
 
-/// The rows as they were, and where the caret was.
-struct State {
-    rows: Vec<Variable>,
-    at: Option<(usize, Field, Caret)>,
-}
-
-/// A formula written `name := value`: a variable to add or replace.
-#[derive(Debug, PartialEq)]
-pub struct Assignment {
-    pub name: Row,
-    pub value: Row,
-}
-
-/// Reads a formula as an assignment; none if it has no `:=`. What is wrong in it is
-/// reported with the slot of the formula it is about.
-pub fn assignment(row: &[Node]) -> Option<Result<Assignment, meaning::Error>> {
-    let at = row
-        .windows(2)
-        .position(|pair| pair == [Node::Sym(':'), Node::Sym('=')])?;
-    let (name, value) = (row[..at].to_vec(), row[at + 2..].to_vec());
-    let fail = |message| meaning::Error {
-        message,
-        slot: None,
-    };
-    if whole_name(&name).is_none() {
-        return Some(Err(fail(Msg::BadName)));
-    }
-    if value.iter().any(meaning::is_relation) {
-        return Some(Err(fail(Msg::ValueIsRelation)));
-    }
-    // Read on its own, so that a value that cannot be read is not stored.
-    if let Err(mut error) = meaning::read(&value, &[]) {
-        if let Some(first) = error.slot.as_mut().and_then(|path| path.first_mut()) {
-            first.0 += at + 2;
-        }
-        return Some(Err(error));
-    }
-    Some(Ok(Assignment { name, value }))
-}
-
 #[derive(Default)]
 pub struct Variables {
     rows: Vec<Variable>,
     focus: Option<Focus>,
+    /// Whether the panel is the area being worked in, which undo and redo act on. It
+    /// stays so when its last action leaves no field with the caret.
+    active: bool,
     undo: Vec<State>,
     redo: Vec<State>,
 }
@@ -108,11 +71,16 @@ impl Variables {
         self.focus.as_ref()
     }
 
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
     /// Gives the caret to a field, at its end.
     pub fn focus_on(&mut self, row: usize, field: Field) {
         let Some(variable) = self.rows.get(row) else {
             return;
         };
+        self.active = true;
         if self
             .focus
             .as_ref()
@@ -124,51 +92,10 @@ impl Variables {
         self.focus = Some(Focus { row, field, editor });
     }
 
+    /// Leaves the panel for the formula.
     pub fn unfocus(&mut self) {
         self.focus = None;
-    }
-
-    fn state(&self) -> State {
-        State {
-            rows: self.rows.clone(),
-            at: self
-                .focus
-                .as_ref()
-                .map(|f| (f.row, f.field, f.editor.caret.clone())),
-        }
-    }
-
-    fn restore(&mut self, state: State) {
-        self.rows = state.rows;
-        self.focus = None;
-        if let Some((row, field, caret)) = state.at {
-            self.focus_on(row, field);
-            if let Some(focus) = self.focus.as_mut() {
-                focus.editor.click(caret);
-            }
-        }
-    }
-
-    /// Remembers `before` if the rows have changed since.
-    fn record(&mut self, before: State) {
-        if before.rows != self.rows {
-            self.undo.push(before);
-            self.redo.clear();
-        }
-    }
-
-    pub fn undo(&mut self) {
-        if let Some(state) = self.undo.pop() {
-            self.redo.push(self.state());
-            self.restore(state);
-        }
-    }
-
-    pub fn redo(&mut self) {
-        if let Some(state) = self.redo.pop() {
-            self.undo.push(self.state());
-            self.restore(state);
-        }
+        self.active = false;
     }
 
     /// Edits the focused field; returns what `change` does, or false with no field.
@@ -177,31 +104,53 @@ impl Variables {
         let Some(focus) = self.focus.as_mut() else {
             return false;
         };
+        let saved = focus.editor.saved();
         let handled = change(&mut focus.editor);
+        let (row, field) = (focus.row, focus.field);
         let content = focus.editor.root.clone();
-        *self.rows[focus.row].field_mut(focus.field) = content;
+        // What the editor saved along the way, such as a word before it expanded, can
+        // be gone back to here too.
+        let between: Vec<_> = focus.editor.saved_after(saved + 1).to_vec();
+        let mut before = before;
+        for (root, caret) in between {
+            let mut rows = before.rows.clone();
+            *rows[row].field_mut(field) = root;
+            let next = State {
+                rows,
+                at: Some((row, field, caret)),
+            };
+            if next.rows != before.rows {
+                self.push(std::mem::replace(&mut before, next));
+            }
+        }
+        *self.rows[row].field_mut(field) = content;
         self.record(before);
         handled
     }
 
-    /// A key press in the focused field; false if it has no use for it.
-    pub fn key(&mut self, key: Key) -> bool {
+    /// A key press while the panel is active; false if it is not the panel's.
+    pub fn key(&mut self, key: &Key) -> bool {
         match (key.control, key.name) {
-            (false, "enter" | "escape") => self.unfocus(),
+            (false, "enter" | "escape") if self.focus.is_some() => self.unfocus(),
             (true, "z") if key.shift => self.redo(),
             (true, "z") => self.undo(),
             (true, "y") => self.redo(),
             (false, "tab") => {
                 let before = self.focus.as_ref().map(|f| f.editor.caret.clone());
                 let shift = key.shift;
-                let handled = self.edit(|editor| editor.key(key));
+                let handled = self.edit(|editor| editor.key(key.clone()));
                 // With no empty slot to go to, Tab goes to the next field.
                 if self.focus.as_ref().map(|f| f.editor.caret.clone()) == before {
                     self.next_field(!shift);
                 }
                 return handled;
             }
-            _ => return self.edit(|editor| editor.key(key)),
+            _ if self.focus.is_some() => return self.edit(|editor| editor.key(key.clone())),
+            // With no field to type in, the key is the formula's.
+            _ => {
+                self.unfocus();
+                return false;
+            }
         }
         true
     }
@@ -238,38 +187,11 @@ impl Variables {
         self.focus_on(self.rows.len() - 1, Field::Name);
     }
 
-    /// Gives the name its value, in its row if it has one, and switches it on.
-    /// Returns the row.
-    pub fn define(&mut self, Assignment { name, value }: Assignment) -> usize {
-        let before = self.state();
-        let symbol = whole_name(&name).map(|(symbol, _)| symbol);
-        let found = self
-            .rows
-            .iter()
-            .position(|v| whole_name(&v.name).map(|(s, _)| s) == symbol);
-        let row = match found {
-            Some(row) => {
-                self.rows[row].value = value;
-                self.rows[row].on = true;
-                row
-            }
-            None => {
-                self.rows.push(Variable {
-                    name,
-                    value,
-                    on: true,
-                });
-                self.rows.len() - 1
-            }
-        };
-        self.record(before);
-        row
-    }
-
     pub fn remove(&mut self, row: usize) {
         if row >= self.rows.len() {
             return;
         }
+        self.active = true;
         let before = self.state();
         self.rows.remove(row);
         match self.focus.as_mut() {
@@ -284,6 +206,7 @@ impl Variables {
         if row >= self.rows.len() {
             return;
         }
+        self.active = true;
         let before = self.state();
         self.rows[row].on = !self.rows[row].on;
         self.record(before);
@@ -325,8 +248,10 @@ impl Variables {
         let Some((symbol, label)) = whole_name(&variable.name) else {
             return Some(Msg::BadName);
         };
+        // Only a row that is used takes its name.
         let taken = self.rows[..row]
             .iter()
+            .filter(|v| v.on)
             .any(|v| whole_name(&v.name).is_some_and(|(s, _)| s == symbol));
         if taken {
             return Some(Msg::DuplicateName(label));
@@ -342,5 +267,10 @@ impl Variables {
     }
 }
 
+mod assignment;
+mod history;
 #[cfg(test)]
 mod tests;
+
+pub use assignment::{Assignment, assignment};
+use history::State;

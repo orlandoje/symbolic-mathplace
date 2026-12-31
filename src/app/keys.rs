@@ -51,10 +51,12 @@ impl View {
                 shift: keystroke.modifiers.shift,
                 alt: keystroke.modifiers.alt,
             };
-            if self.variables.focus().is_some() {
-                let mut handled = false;
-                self.track_variables(|variables| handled = variables.key(key));
-                handled
+            let mut handled = false;
+            if self.variables.is_active() {
+                self.track_variables(|variables| handled = variables.key(&key));
+            }
+            if handled {
+                true
             } else if key.name == "enter" {
                 self.evaluate(cx);
                 true

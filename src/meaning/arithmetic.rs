@@ -94,8 +94,6 @@ impl Parser<'_> {
         // A one-column matrix is a vector, which has no matrix power.
         let is_matrix = matches!(self.peek(), Some(Node::Matrix { cols, .. }) if *cols > 1);
         let value = self.primary()?;
-        // A variable may hold a matrix.
-        let is_matrix = is_matrix || value.starts_with("List[List[");
         self.postfix(value, is_matrix)
     }
 

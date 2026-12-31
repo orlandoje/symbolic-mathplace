@@ -72,8 +72,13 @@ impl View {
             let _ = view.update(cx, |view, cx| {
                 view.busy = false;
                 if view.version != version {
-                    // Clear the "still evaluating" notice.
-                    view.evaluation = Evaluation::None;
+                    // Clear the notice of the evaluation, unless something else was said since.
+                    if matches!(
+                        view.evaluation,
+                        Evaluation::Running | Evaluation::Failed(Msg::StillEvaluating)
+                    ) {
+                        view.evaluation = Evaluation::None;
+                    }
                     cx.notify();
                     return;
                 }

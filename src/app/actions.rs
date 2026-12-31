@@ -28,6 +28,7 @@ impl View {
             self.track_variables(|variables| handled = variables.edit(change));
             handled
         } else {
+            self.variables.unfocus();
             self.edit(change)
         }
     }
@@ -77,8 +78,7 @@ impl View {
                 self.show_panel(Some(Panel::Variables));
             }
             self.change_variables(cx, |variables| variables.run(change));
-        } else if matches!(action, Action::Undo | Action::Redo) && self.variables.focus().is_some()
-        {
+        } else if matches!(action, Action::Undo | Action::Redo) && self.variables.is_active() {
             // The panel has one history for all its fields.
             self.change_variables(cx, |variables| {
                 if action == Action::Undo {

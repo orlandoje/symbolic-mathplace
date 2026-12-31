@@ -1,7 +1,7 @@
 use super::*;
 
 fn key(variables: &mut Variables, name: &str, control: bool) -> bool {
-    variables.key(Key {
+    variables.key(&Key {
         name,
         text: None,
         control,
@@ -141,7 +141,7 @@ fn values_that_double_each_time_are_stopped() {
 }
 
 #[test]
-fn matrices_take_matrix_powers_and_signs_go_both_ways() {
+fn matrices_and_signs_in_values() {
     let mut variables = Variables::default();
     variables.add();
     typed(&mut variables, "M");
@@ -160,7 +160,8 @@ fn matrices_take_matrix_powers_and_signs_go_both_ways() {
         }
         true
     });
-    assert!(means(&variables, "M^2").starts_with("MatrixPower[List[List["));
+    // A power of a variable holding a matrix is decided by the engine.
+    assert!(means(&variables, "M^2").starts_with("mpPower[List[List["));
     let mut variables = Variables::default();
     define(&mut variables, "s", "±1");
     assert!(means(&variables, "s").starts_with("mpEither["));
@@ -245,4 +246,52 @@ fn an_empty_slot_in_an_assignment_is_found_in_the_formula() {
     row.push(Node::Sqrt { body: Row::new() });
     let error = assignment(&row).unwrap().unwrap_err();
     assert_eq!(error.slot, Some(vec![(3, 0)]));
+}
+
+#[test]
+fn undo_reaches_the_panel_until_the_formula_is_returned_to() {
+    let mut variables = Variables::default();
+    define(&mut variables, "a", "2");
+    variables.remove(0);
+    // No field is left to have the caret, and undo still brings the row back.
+    assert!(variables.focus().is_none() && variables.is_active());
+    assert!(key(&mut variables, "z", true));
+    assert_eq!(variables.rows().len(), 1);
+    variables.unfocus();
+    assert!(!variables.is_active());
+}
+
+#[test]
+fn undo_after_a_word_expands_gives_back_its_letters() {
+    let mut variables = Variables::default();
+    define(&mut variables, "a", "sqrt");
+    variables.undo();
+    let letters: Row = "sqrt".chars().map(Node::Sym).collect();
+    assert_eq!(variables.rows()[0].value, letters);
+}
+
+#[test]
+fn a_switched_off_row_does_not_take_its_name() {
+    let mut variables = Variables::default();
+    define(&mut variables, "a", "2");
+    define(&mut variables, "a", "3");
+    variables.toggle(0);
+    assert_eq!(variables.error(1), None);
+    assert_eq!(variables.define(written("a:=4").unwrap().unwrap()), 1);
+}
+
+#[test]
+fn a_formula_that_grows_past_the_limit_is_stopped() {
+    // Too long to type here: every keystroke keeps a copy for undo.
+    let value: Row = "1234567890".repeat(2500).chars().map(Node::Sym).collect();
+    let mut variables = Variables::default();
+    variables.define(Assignment {
+        name: vec![Node::Sym('a')],
+        value,
+    });
+    assert_eq!(means(&variables, "a").len(), 25_000);
+    assert_eq!(
+        reads(&variables, "a+a+a").err(),
+        Some(Msg::ExpressionTooLarge)
+    );
 }

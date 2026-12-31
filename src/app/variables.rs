@@ -8,12 +8,13 @@ use gpui::{
 };
 
 use super::View;
-use super::paint::{paint_caret, paint_formula, paint_selection};
+use super::paint::{paint_caret, paint_formula, paint_handle, paint_selection};
 use super::theme::*;
 use crate::{
     commands::Action,
+    editor::MatrixAt,
     i18n::{CommandId, Msg},
-    layout::Layout,
+    layout::{HANDLE, Layout},
     variables::{Field, VariableAction},
 };
 
@@ -90,7 +91,14 @@ impl View {
         });
         let caret = focus.and_then(|f| layout.caret_line(&f.editor.caret));
         let focused = focus.is_some();
-        let height = layout.ascent + layout.descent + 2.0 * FIELD_PADDING;
+        let caret_matrix = focus.and_then(|f| f.editor.matrix_at_caret().map(|(at, _, _)| at));
+        // Room for the buttons around a matrix, which would otherwise be cut off.
+        let room_for_handles = if focused && !layout.matrices.is_empty() {
+            HANDLE + 2.0 * FIELD_PADDING
+        } else {
+            0.0
+        };
+        let height = layout.ascent + layout.descent + 2.0 * FIELD_PADDING + room_for_handles;
         let view = cx.entity();
         let font = self.font;
         div()
@@ -102,9 +110,10 @@ impl View {
             .child(
                 canvas(
                     |_, _, _| (),
-                    move |bounds, _, window, _| {
+                    move |bounds, _, window, cx| {
                         // A long content scrolls so that the caret stays in sight.
-                        let room = f32::from(bounds.size.width) - 2.0 * FIELD_PADDING;
+                        let room =
+                            f32::from(bounds.size.width) - 2.0 * FIELD_PADDING - room_for_handles;
                         let scrolled = caret.map_or(0.0, |(x, ..)| (x - room).max(0.0));
                         let origin = point(
                             bounds.left() + px(FIELD_PADDING - scrolled),
@@ -112,8 +121,25 @@ impl View {
                         );
                         paint_selection(selection, origin, window);
                         paint_formula(&layout, origin, font, window);
+                        if focused {
+                            let pointer = view.read(cx).mouse.map(|m| {
+                                let local = m - origin;
+                                (f32::from(local.x), f32::from(local.y))
+                            });
+                            for (_, handle) in layout.active_handles(caret_matrix.as_ref(), pointer)
+                            {
+                                paint_handle(&handle, origin, window);
+                            }
+                        }
                         paint_caret(caret, origin, window);
-                        listen(&view, row, field, layout.clone(), origin, bounds, window);
+                        let shown = Shown {
+                            row,
+                            field,
+                            layout: layout.clone(),
+                            origin,
+                            caret_matrix: caret_matrix.clone(),
+                        };
+                        listen(&view, shown, bounds, window);
                     },
                 )
                 .w_full()
@@ -122,18 +148,33 @@ impl View {
     }
 }
 
-/// Clicks and drags in a field.
-fn listen(
-    view: &Entity<View>,
+/// A field as it was painted, to find what a click is on.
+struct Shown {
     row: usize,
     field: Field,
     layout: Rc<Layout>,
     origin: gpui::Point<gpui::Pixels>,
+    caret_matrix: Option<MatrixAt>,
+}
+
+/// Clicks and drags in a field.
+fn listen(
+    view: &Entity<View>,
+    shown: Shown,
     bounds: Bounds<gpui::Pixels>,
     window: &mut gpui::Window,
 ) {
+    let Shown {
+        row,
+        field,
+        layout,
+        origin,
+        caret_matrix,
+    } = shown;
     // Only the part of the field that is scrolled into view takes clicks.
     let visible = bounds.intersect(&window.content_mask().bounds);
+    let buttons = layout.clone();
+    let no_matrices = layout.matrices.is_empty();
     let hit = move |position: gpui::Point<gpui::Pixels>| {
         let local = position - origin;
         layout.hit(local.x.into(), local.y.into())
@@ -145,6 +186,24 @@ fn listen(
             || event.button != MouseButton::Left
             || !visible.contains(&event.position)
         {
+            return;
+        }
+        let local = event.position - origin;
+        let (x, y) = (f32::from(local.x), f32::from(local.y));
+        let pressed = buttons
+            .active_handles(caret_matrix.as_ref(), Some((x, y)))
+            .into_iter()
+            .find(|(_, h)| x >= h.x && x <= h.x + h.size && y >= h.y && y <= h.y + h.size);
+        if let Some((at, handle)) = pressed {
+            down.update(cx, |view, cx| {
+                if view.palette.is_none() && view.matrix_picker.is_none() {
+                    view.variables.focus_on(row, field);
+                    view.edit_focused(|editor| editor.matrix_op(&at, handle.op));
+                    view.drag_from = None;
+                    cx.notify();
+                }
+            });
+            cx.stop_propagation();
             return;
         }
         let Some(caret) = hit_down(event.position) else {
@@ -165,7 +224,15 @@ fn listen(
         cx.stop_propagation();
     });
     let moved = view.clone();
+    let has_matrices = !no_matrices;
     window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+        // The buttons around a matrix follow the pointer.
+        if phase == DispatchPhase::Bubble && has_matrices && visible.contains(&event.position) {
+            moved.update(cx, |view, cx| {
+                view.mouse = Some(event.position);
+                cx.notify();
+            });
+        }
         if phase != DispatchPhase::Bubble || event.pressed_button != Some(MouseButton::Left) {
             return;
         }

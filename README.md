@@ -26,11 +26,16 @@ Run the tests with `cargo test`.
 | arrows, Home, End, Tab | move; Tab goes to the next empty slot |
 | Shift+arrows, drag, Ctrl+A | select |
 | Ctrl+Z, Ctrl+Y | undo, redo |
-| Enter | evaluate |
+| `:=` | define a variable: `a := 2`, then Enter |
+| Enter | evaluate, or define |
 
 ## Meaning
 
-Letters are single-letter variables written side by side to multiply; `e`, `i` and `π` are constants. `=` solves, `<` and `>` reduce, `d/dx` differentiates what follows, and an integral needs its `dx`. Function names such as `sin`, `log` or `ln` are recognized as you type. A vector is `vec` and a letter, or components: `(1, 2, 3)` or a one-column matrix. `dot` (or `*`) and `cross` multiply vectors; otherwise `*` is ordinary multiplication. Matrices side by side or joined with `*` are multiplied as matrices.
+Letters are single-letter variables written side by side to multiply; `e`, `i` and `π` are constants. A subscript of letters, digits and commas is part of the name (`a_0`, `f_x,y`). `=` solves, `<` and `>` reduce, `d/dx` differentiates what follows, and an integral needs its `dx`. Function names such as `sin`, `log` or `ln` are recognized as you type. A vector is `vec` and a letter, or components: `(1, 2, 3)` or a one-column matrix. `dot` (or `*`) and `cross` multiply vectors; otherwise `*` is ordinary multiplication. Matrices side by side or joined with `*` are multiplied as matrices.
+
+## Variables
+
+The Variables panel, on the rail at the right, lists each `name := value` with a checkbox to switch it off. `name := value` in the formula line adds one or replaces its value. Values are live and may use other variables, in any order. A variable that a derivative, integral, sum, product or limit is about stays a symbol there. The panel has its own undo history, and variables last until the app closes.
 
 The app runs `wolframscript`; set `WOLFRAM_SCRIPT` if it is not on the `PATH`.
 
