@@ -1,4 +1,4 @@
-//! The rail at the right edge: a tab per side panel, named bottom to top.
+//! The rail at the right edge: a tab per side panel, named top to bottom.
 
 use gpui::{
     Context, MouseButton, MouseDownEvent, SharedString, TransformationMatrix, canvas, div,

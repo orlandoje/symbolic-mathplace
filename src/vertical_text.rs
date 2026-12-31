@@ -1,4 +1,4 @@
-//! A line of text turned to read bottom to top, as SVG: GPUI cannot rotate text itself.
+//! A line of text turned to read top to bottom, as SVG: GPUI cannot rotate text itself.
 
 use std::fmt::Write;
 
@@ -21,15 +21,15 @@ pub fn vertical_text(font: &[u8], text: &str, size: f32) -> Option<VerticalText>
         path.x += f32::from(face.glyph_hor_advance(id).unwrap_or(0));
     }
     let scale = size / f32::from(face.units_per_em());
-    let ascent = f32::from(face.ascender());
-    let (length, across) = (path.x, ascent - f32::from(face.descender()));
+    let descent = -f32::from(face.descender());
+    let (length, across) = (path.x, f32::from(face.ascender()) + descent);
     let (width, height) = (across * scale, length * scale);
-    // Font units grow upward and the line runs along x; turned a quarter, x goes up
-    // and the letters' tops face left.
+    // Font units grow upward and the line runs along x; turned a quarter clockwise, x goes
+    // down and the letters' tops face right.
     let svg = format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" \
          viewBox=\"0 0 {across} {length}\">\
-         <path transform=\"matrix(0 -1 -1 0 {ascent} {length})\" d=\"{}\"/></svg>",
+         <path transform=\"matrix(0 1 1 0 {descent} 0)\" d=\"{}\"/></svg>",
         path.data
     );
     Some(VerticalText { svg, width, height })
