@@ -15,6 +15,10 @@ pub enum Action {
     Redo,
     SelectAll,
     Clear,
+    /// The clipboard is the view's.
+    Cut,
+    Copy,
+    Paste,
     ToggleToolbars,
     /// Opens or closes a side panel; the view's.
     TogglePanel(Panel),
@@ -116,6 +120,9 @@ pub fn apply(editor: &mut Editor, action: Action) {
     match action {
         Action::Evaluate
         | Action::Stop
+        | Action::Cut
+        | Action::Copy
+        | Action::Paste
         | Action::ToggleToolbars
         | Action::TogglePanel(_)
         | Action::Variable(_)
@@ -131,6 +138,7 @@ pub fn apply(editor: &mut Editor, action: Action) {
     }
 }
 
+mod menu;
 mod palette;
 mod panel;
 mod picker;
@@ -140,6 +148,7 @@ mod search;
 #[cfg(test)]
 mod tests;
 
+pub use menu::context_menu;
 pub use palette::{Outcome, Palette};
 pub use panel::{PANELS, Panel};
 pub use picker::{MatrixPicker, PickerOutcome};

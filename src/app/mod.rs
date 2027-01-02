@@ -2,9 +2,11 @@
 
 mod actions;
 mod chrome;
+mod clipboard;
 mod dock;
 mod evaluate;
 mod keys;
+mod menu;
 mod mouse;
 mod paint;
 mod palette;
@@ -30,7 +32,7 @@ use crate::{
     i18n::Msg,
     kernel::{self, Answer},
     layout::Engine,
-    model::Caret,
+    model::{Caret, Row},
     variables::Variables,
 };
 use theme::*;
@@ -59,6 +61,10 @@ pub struct View {
     toolbars: bool,
     /// The side panel open in the dock, if any.
     panel: Option<Panel>,
+    /// The right-click menu, while open.
+    menu: Option<menu::ContextMenu>,
+    /// What was last copied here: the text put on the clipboard, and its nodes.
+    copied: Option<(String, Row)>,
     /// The matrix size picker, while the toolbar's Matrix button has it open.
     matrix_picker: Option<MatrixPicker>,
     /// Where the Matrix button is, to put the picker under it.
@@ -85,6 +91,8 @@ impl View {
             palette: None,
             toolbars: true,
             panel: None,
+            menu: None,
+            copied: None,
             matrix_picker: None,
             matrix_anchor: Bounds::default(),
             mouse: None,
@@ -184,6 +192,7 @@ impl Render for View {
                     ),
             )
             .children(self.matrix_picker_panel(cx))
+            .children(self.context_menu_panel(window, cx))
             .children(self.palette_panel(window, cx))
             .children(resizable.then(chrome::resize_edges).into_iter().flatten())
     }

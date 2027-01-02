@@ -46,13 +46,23 @@ pub(super) fn listen(view: &Entity<View>, surface: Surface, window: &mut Window)
     let down = view.clone();
     let clicked = layout.clone();
     window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
-        if phase != DispatchPhase::Bubble
-            || event.button != MouseButton::Left
-            || !visible.contains(&event.position)
-        {
+        if phase != DispatchPhase::Bubble || !visible.contains(&event.position) {
             return;
         }
         let (x, y) = local(event.position);
+        if event.button == MouseButton::Right {
+            // The formula's own area, not the toolbar or status line around it.
+            let caret = bounds.contains(&event.position).then(|| clicked.hit(x, y));
+            if let Some(caret) = caret.flatten() {
+                let at = event.position;
+                down.update(cx, |view, cx| view.open_menu(area, caret, at, cx));
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if event.button != MouseButton::Left {
+            return;
+        }
         // The row and column buttons beside a matrix come first.
         let state = down.read(cx);
         let editor = state.editor_in(area);
@@ -69,7 +79,7 @@ pub(super) fn listen(view: &Entity<View>, surface: Surface, window: &mut Window)
         }
         down.update(cx, |view, cx| {
             // The palette and the picker close themselves; what is under them waits.
-            if view.palette.is_some() || view.matrix_picker.is_some() {
+            if view.palette.is_some() || view.matrix_picker.is_some() || view.menu.is_some() {
                 return;
             }
             if let Some((at, handle)) = pressed {

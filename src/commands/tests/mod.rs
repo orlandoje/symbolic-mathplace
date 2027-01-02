@@ -36,6 +36,7 @@ fn made_by(node: &Node) -> Option<CommandId> {
 }
 
 mod actions;
+mod menu;
 mod palette;
 mod picker;
 mod previews;

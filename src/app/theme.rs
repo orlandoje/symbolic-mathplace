@@ -30,6 +30,7 @@ pub(super) const PICKER_CELL: f32 = 22.0;
 pub(super) const PICKER_WIDTH: f32 = 8.0 * PICKER_CELL + 7.0 * 3.0 + 24.0 + 2.0;
 /// The box with a full list: the query row, five rows and the padding.
 pub(super) const PALETTE_HEIGHT: f32 = 240.0;
+pub(super) const MENU_WIDTH: f32 = 220.0;
 pub(super) const PREVIEW_WIDTH: f32 = 64.0;
 pub(super) const PREVIEW_SIZE: f32 = 22.0;
 

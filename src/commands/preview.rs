@@ -16,10 +16,10 @@ impl Command {
             row
         };
         Some(match self.id {
-            Evaluate | Stop | Undo | Redo | SelectAll | Clear | ToggleToolbars | AddRow
-            | AddColumn | RemoveRow | RemoveColumn | RemoveRowAbove | RemoveRowBelow
-            | RemoveColumnLeft | RemoveColumnRight | SymbolPanel | VariablesPanel | AddVariable
-            | RemoveVariable | ToggleVariable => return None,
+            Evaluate | Stop | Undo | Redo | SelectAll | Clear | Cut | Copy | Paste
+            | ToggleToolbars | AddRow | AddColumn | RemoveRow | RemoveColumn | RemoveRowAbove
+            | RemoveRowBelow | RemoveColumnLeft | RemoveColumnRight | SymbolPanel
+            | VariablesPanel | AddVariable | RemoveVariable | ToggleVariable => return None,
             Symbol(c) => vec![Node::Sym(c)],
             DefineVariable => syms("a:=2"),
             Fraction => vec![Node::Frac {
