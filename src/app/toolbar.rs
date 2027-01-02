@@ -96,6 +96,8 @@ impl View {
             hint: hint.into(),
         }
         .text();
+        // Nothing to stop: the button stays in place, dimmed.
+        let idle = action == Action::Stop && self.running.is_none();
         div()
             .id(SharedString::from(command.name()))
             .flex()
@@ -103,9 +105,8 @@ impl View {
             .justify_center()
             .h(px(BUTTON_HEIGHT))
             .rounded(px(6.0))
-            .text_color(rgb(TEXT))
-            .cursor_pointer()
-            .hover(|b| b.bg(rgb(SURFACE0)))
+            .text_color(rgb(if idle { SURFACE2 } else { TEXT }))
+            .when(!idle, |b| b.cursor_pointer().hover(|b| b.bg(rgb(SURFACE0))))
             .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
             .on_mouse_down(
                 MouseButton::Left,

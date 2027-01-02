@@ -50,7 +50,12 @@ fn the_toolbar_is_grouped_in_order() {
     let ids = |g| toolbar(g).map(|c| c.id).collect::<Vec<_>>();
     assert_eq!(
         ids(Group::Edit),
-        [CommandId::Evaluate, CommandId::Undo, CommandId::Redo]
+        [
+            CommandId::Evaluate,
+            CommandId::Stop,
+            CommandId::Undo,
+            CommandId::Redo
+        ]
     );
     assert_eq!(ids(Group::Templates).len(), 12);
     assert_eq!(

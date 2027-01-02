@@ -36,6 +36,13 @@ impl View {
         };
     }
 
+    /// Ends the evaluation under way; its task then says so.
+    pub(super) fn stop(&self) {
+        if let Some(run) = &self.running {
+            run.stop();
+        }
+    }
+
     pub(super) fn evaluate(&mut self, cx: &mut Context<Self>) {
         // `name := value` needs no engine.
         if let Some(assignment) = variables::assignment(&self.editor.root) {
@@ -46,7 +53,7 @@ impl View {
             return;
         }
         // One engine at a time: its licence allows only a few.
-        if self.busy {
+        if self.running.is_some() {
             if !matches!(self.evaluation, Evaluation::Running) {
                 self.evaluation = Evaluation::Failed(Msg::StillEvaluating);
             }
@@ -61,17 +68,18 @@ impl View {
         self.notice =
             (!reading.kept.is_empty()).then(|| Msg::AlsoVariables(reading.kept.join(", ")));
         self.evaluation = Evaluation::Running;
-        self.busy = true;
+        let run = kernel::Run::default();
+        let job = run.job(expression);
+        self.running = Some(run);
         let version = self.version;
-        let run = cx
-            .background_executor()
-            .spawn(async move { kernel::evaluate(&expression) });
+        let task = cx.background_executor().spawn(async move { job() });
         cx.spawn(async move |view, cx| {
-            let outcome = run.await;
+            let outcome = task.await;
             // The window may be gone by now; then there is nothing to update.
             let _ = view.update(cx, |view, cx| {
-                view.busy = false;
-                if view.version != version {
+                view.running = None;
+                // A stop is said even of a formula since changed.
+                if view.version != version && !matches!(outcome, Err(Msg::Stopped)) {
                     // Clear the notice of the evaluation, unless something else was said since.
                     if matches!(
                         view.evaluation,

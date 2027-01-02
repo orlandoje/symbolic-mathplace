@@ -84,6 +84,8 @@ impl View {
     pub(super) fn run(&mut self, action: Action, cx: &mut Context<Self>) {
         if action == Action::Evaluate {
             self.evaluate(cx);
+        } else if action == Action::Stop {
+            self.stop();
         } else if action == Action::PickMatrix {
             self.palette = None;
             self.matrix_picker = Some(MatrixPicker::default());

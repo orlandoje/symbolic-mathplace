@@ -55,8 +55,8 @@ fn a_click_runs_the_command_under_it() {
     assert_eq!(palette.choose(0), Outcome::Run(Action::Undo));
     assert_eq!(palette.choose(9), Outcome::Stay);
     let mut all = Palette::default();
-    assert_eq!(all.choose(2), Outcome::Run(Action::Redo));
-    assert_eq!(all.selected, 2);
+    assert_eq!(all.choose(3), Outcome::Run(Action::Redo));
+    assert_eq!(all.selected, 3);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::{Answer, LIMIT, MARKER};
+use super::{Answer, MARKER};
 use crate::i18n::Msg;
 use crate::model::{Node, Row, closing};
 
@@ -24,9 +24,6 @@ pub(super) fn read(output: &str) -> Result<Answer, Msg> {
         return Err(message.map_or(Msg::EngineNoAnswer, |line| Msg::Raw(line.to_string())));
     };
     let value: Value = serde_json::from_str(json).map_err(|error| Msg::Raw(error.to_string()))?;
-    if value == "timeout" {
-        return Err(Msg::NoAnswerAfter(LIMIT));
-    }
     if value[0] == "error" {
         return Err(refusal(value[1].as_str().unwrap_or_default()));
     }

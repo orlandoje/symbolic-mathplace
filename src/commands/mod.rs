@@ -9,6 +9,8 @@ use crate::variables::VariableAction;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Evaluate,
+    /// Ends the evaluation under way; the view's.
+    Stop,
     Undo,
     Redo,
     SelectAll,
@@ -101,6 +103,7 @@ pub fn symbol_panel(group: SymbolGroup) -> impl Iterator<Item = &'static Command
 pub fn apply(editor: &mut Editor, action: Action) {
     match action {
         Action::Evaluate
+        | Action::Stop
         | Action::ToggleToolbars
         | Action::TogglePanel(_)
         | Action::Variable(_)
