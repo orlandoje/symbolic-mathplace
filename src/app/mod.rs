@@ -30,7 +30,7 @@ use crate::{
     commands::{MatrixPicker, Palette, Panel},
     editor::Editor,
     i18n::Msg,
-    kernel::Answer,
+    kernel::{self, Answer},
     layout::Engine,
     model::{Caret, Row},
     variables::Variables,
@@ -71,8 +71,8 @@ pub struct View {
     matrix_anchor: Bounds<Pixels>,
     /// The pointer, for the buttons that appear around a matrix.
     mouse: Option<Point<Pixels>>,
-    /// Whether an engine process is at work, even for a formula since changed.
-    busy: bool,
+    /// The engine process at work, even for a formula since changed.
+    running: Option<kernel::Run>,
     /// Counts changes, so that a late answer to an old formula is dropped.
     version: u64,
 }
@@ -96,7 +96,7 @@ impl View {
             matrix_picker: None,
             matrix_anchor: Bounds::default(),
             mouse: None,
-            busy: false,
+            running: None,
             version: 0,
         }
     }

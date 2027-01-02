@@ -23,6 +23,8 @@ pub(super) const ROW_HEIGHT: f32 = 36.0;
 pub(super) const TOOLBAR_HEIGHT: f32 = 48.0;
 pub(super) const BUTTON_HEIGHT: f32 = 36.0;
 pub(super) const BUTTON_WIDTH: f32 = 44.0;
+/// The width of Evaluate, and of Stop in its place.
+pub(super) const EVALUATE_WIDTH: f32 = 88.0;
 pub(super) const PICKER_CELL: f32 = 22.0;
 /// Eight cells and their gaps, and the padding either side.
 pub(super) const PICKER_WIDTH: f32 = 8.0 * PICKER_CELL + 7.0 * 3.0 + 24.0 + 2.0;

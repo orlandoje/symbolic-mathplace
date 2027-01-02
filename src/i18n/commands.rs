@@ -4,6 +4,7 @@
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum CommandId {
     Evaluate,
+    Stop,
     Undo,
     Redo,
     SelectAll,

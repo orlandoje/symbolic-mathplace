@@ -38,6 +38,7 @@ impl View {
                 bar = bar.child(div().w(px(1.0)).h(px(24.0)).mx(px(6.0)).bg(rgb(SURFACE2)));
             }
             for command in commands::toolbar(group) {
+                let command = command.in_toolbar(self.running.is_some());
                 let preview = self.button_preview(command);
                 let is_matrix = command.id == CommandId::Matrix;
                 let button =
@@ -63,8 +64,15 @@ impl View {
                     Some(_) => button
                         .w(px(BUTTON_WIDTH))
                         .child(preview_canvas(preview, font).size_full()),
-                    // Actions are named.
-                    None => button.px(px(10.0)).child(command.name()),
+                    // Actions are named. Evaluate and Stop share a width, so nothing
+                    // beside them moves when one takes the other's place.
+                    None => button
+                        .px(px(10.0))
+                        .when(
+                            matches!(command.id, CommandId::Evaluate | CommandId::Stop),
+                            |b| b.w(px(EVALUATE_WIDTH)),
+                        )
+                        .child(command.name()),
                 });
             }
         }

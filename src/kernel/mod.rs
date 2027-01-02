@@ -2,9 +2,10 @@
 
 use std::{
     io::Read,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 mod answer;
@@ -25,41 +26,95 @@ pub enum Answer {
     Text(String),
 }
 
-/// Seconds the engine may spend on one expression.
-const LIMIT: u64 = 30;
-/// What the whole process may take, including starting the engine.
-const DEADLINE: Duration = Duration::from_secs(LIMIT + 30);
 const MARKER: &str = "mp:";
 
-pub fn evaluate(expression: &str) -> Result<Answer, Msg> {
-    let executable = std::env::var_os("WOLFRAM_SCRIPT").unwrap_or_else(|| "wolframscript".into());
-    let mut command = Command::new(executable);
+/// One run of the engine, with no time limit. Stopping or dropping it ends the process,
+/// so that closing the window leaves no engine behind.
+#[derive(Default)]
+pub struct Run(Arc<Mutex<Process>>);
+
+#[derive(Default)]
+struct Process {
+    child: Option<Child>,
+    stopped: bool,
+}
+
+impl Run {
+    /// The work of evaluating `expression`, to be done on another thread.
+    pub fn job(&self, expression: String) -> impl FnOnce() -> Result<Answer, Msg> + Send + use<> {
+        let process = self.0.clone();
+        move || {
+            let executable =
+                std::env::var_os("WOLFRAM_SCRIPT").unwrap_or_else(|| "wolframscript".into());
+            let mut command = Command::new(executable);
+            command.args(["-code", &program(&expression)]);
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // no console
+            finish(command, &process)
+        }
+    }
+
+    pub fn stop(&self) {
+        let mut process = lock(&self.0);
+        process.stopped = true;
+        if let Some(child) = process.child.as_mut() {
+            // Failing to kill means it has already exited.
+            let _ = child.kill();
+        }
+    }
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn lock(process: &Mutex<Process>) -> MutexGuard<'_, Process> {
+    process.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Runs `command` until it exits or is stopped, and reads its answer.
+fn finish(mut command: Command, process: &Mutex<Process>) -> Result<Answer, Msg> {
     command
-        .args(["-code", &program(expression)])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // no console
-
-    let mut child = command
-        .spawn()
-        .map_err(|error| Msg::CouldNotStartEngine(error.to_string()))?;
+    let (output, errors) = {
+        // Held while starting, so a stop cannot fall between the check and the child.
+        let mut process = lock(process);
+        if process.stopped {
+            return Err(Msg::Stopped);
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|error| Msg::CouldNotStartEngine(error.to_string()))?;
+        let (output, errors) = (child.stdout.take(), child.stderr.take());
+        process.child = Some(child);
+        (output, errors)
+    };
     // Read while waiting, so a long answer cannot fill a pipe and stall.
-    let output = drain(child.stdout.take().ok_or(Msg::EngineNoOutput)?);
-    let errors = drain(child.stderr.take().ok_or(Msg::EngineNoOutput)?);
+    let output = drain(output.ok_or(Msg::EngineNoOutput)?);
+    let errors = drain(errors.ok_or(Msg::EngineNoOutput)?);
 
-    let start = Instant::now();
-    while child
-        .try_wait()
-        .map_err(|e| Msg::Raw(e.to_string()))?
-        .is_none()
-    {
-        if start.elapsed() > DEADLINE {
-            // Failing to kill means it has just exited.
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(Msg::EngineTookTooLong);
+    loop {
+        {
+            let mut process = lock(process);
+            let stopped = process.stopped;
+            let Some(child) = process.child.as_mut() else {
+                return Err(Msg::EngineNoOutput);
+            };
+            if child
+                .try_wait()
+                .map_err(|e| Msg::Raw(e.to_string()))?
+                .is_some()
+            {
+                // The readers are left behind: nothing of a stopped run is wanted.
+                if stopped {
+                    return Err(Msg::Stopped);
+                }
+                break;
+            }
         }
         thread::sleep(Duration::from_millis(20));
     }

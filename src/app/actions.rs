@@ -98,6 +98,8 @@ impl View {
             self.copy(cx);
         } else if action == Action::Paste {
             self.paste(cx);
+        } else if action == Action::Stop {
+            self.stop();
         } else if action == Action::PickMatrix {
             self.palette = None;
             self.matrix_picker = Some(MatrixPicker::default());

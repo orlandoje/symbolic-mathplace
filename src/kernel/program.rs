@@ -1,6 +1,6 @@
 //! The Wolfram program that wraps an expression and encodes its result.
 
-use super::{LIMIT, MARKER};
+use super::MARKER;
 
 /// The vector and matrix operations the expression may call.
 const VECTORS: &str = include_str!("vectors.wl");
@@ -40,12 +40,10 @@ answer := Module[{value, boxes},
       If[Length[value] == 1, solution[First[value]], list[solution /@ value]],
     True, box[value]];
   {Catch[enc[boxes], "enc"], ToCharacterCode[ToString[mpReadable[value], InputForm]]}];
-result = TimeConstrained[Catch[answer, "mp"], LIMIT, "timeout"];
+result = Catch[answer, "mp"];
 WriteString["stdout", "\nMARKER" <> ExportString[result, "RawJSON", "Compact" -> True] <> "\n"];
 "#;
-    let template = TEMPLATE
-        .replace("LIMIT", &LIMIT.to_string())
-        .replace("MARKER", MARKER);
+    let template = TEMPLATE.replace("MARKER", MARKER);
     // Last, so that nothing in the expression is replaced.
     format!("{VECTORS}{}", template.replace("EXPRESSION", expression))
 }

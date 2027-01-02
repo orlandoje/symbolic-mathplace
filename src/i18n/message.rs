@@ -82,10 +82,10 @@ pub enum Msg {
     // The engine.
     CouldNotStartEngine(String),
     EngineNoOutput,
-    EngineTookTooLong,
     EngineReadFailed,
     EngineNoAnswer,
-    NoAnswerAfter(u64),
+    /// The evaluation was ended by the user.
+    Stopped,
     UnreadableAnswer,
     /// Text that came from the engine or the system, shown as it is in every language.
     Raw(String),
