@@ -38,6 +38,7 @@ impl View {
                 bar = bar.child(div().w(px(1.0)).h(px(24.0)).mx(px(6.0)).bg(rgb(SURFACE2)));
             }
             for command in commands::toolbar(group) {
+                let command = command.in_toolbar(self.running.is_some());
                 let preview = self.button_preview(command);
                 let is_matrix = command.id == CommandId::Matrix;
                 let button =
@@ -63,8 +64,15 @@ impl View {
                     Some(_) => button
                         .w(px(BUTTON_WIDTH))
                         .child(preview_canvas(preview, font).size_full()),
-                    // Actions are named.
-                    None => button.px(px(10.0)).child(command.name()),
+                    // Actions are named. Evaluate and Stop share a width, so nothing
+                    // beside them moves when one takes the other's place.
+                    None => button
+                        .px(px(10.0))
+                        .when(
+                            matches!(command.id, CommandId::Evaluate | CommandId::Stop),
+                            |b| b.w(px(EVALUATE_WIDTH)),
+                        )
+                        .child(command.name()),
                 });
             }
         }
@@ -96,8 +104,6 @@ impl View {
             hint: hint.into(),
         }
         .text();
-        // Nothing to stop: the button stays in place, dimmed.
-        let idle = action == Action::Stop && self.running.is_none();
         div()
             .id(SharedString::from(command.name()))
             .flex()
@@ -105,8 +111,9 @@ impl View {
             .justify_center()
             .h(px(BUTTON_HEIGHT))
             .rounded(px(6.0))
-            .text_color(rgb(if idle { SURFACE2 } else { TEXT }))
-            .when(!idle, |b| b.cursor_pointer().hover(|b| b.bg(rgb(SURFACE0))))
+            .text_color(rgb(TEXT))
+            .cursor_pointer()
+            .hover(|b| b.bg(rgb(SURFACE0)))
             .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
             .on_mouse_down(
                 MouseButton::Left,

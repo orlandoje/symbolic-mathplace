@@ -61,6 +61,18 @@ impl Command {
         }
     }
 
+    /// The command its toolbar button is for: Stop takes Evaluate's place while the engine
+    /// runs.
+    pub fn in_toolbar(&'static self, evaluating: bool) -> &'static Command {
+        match self.id {
+            CommandId::Evaluate if evaluating => COMMANDS
+                .iter()
+                .find(|c| c.id == CommandId::Stop)
+                .unwrap_or(self),
+            _ => self,
+        }
+    }
+
     /// The symbol it inserts, if it is one of the table's.
     pub fn symbol(&self) -> Option<&'static Symbol> {
         match self.action {

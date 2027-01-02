@@ -50,12 +50,7 @@ fn the_toolbar_is_grouped_in_order() {
     let ids = |g| toolbar(g).map(|c| c.id).collect::<Vec<_>>();
     assert_eq!(
         ids(Group::Edit),
-        [
-            CommandId::Evaluate,
-            CommandId::Stop,
-            CommandId::Undo,
-            CommandId::Redo
-        ]
+        [CommandId::Evaluate, CommandId::Undo, CommandId::Redo]
     );
     assert_eq!(ids(Group::Templates).len(), 12);
     assert_eq!(
@@ -70,6 +65,18 @@ fn the_toolbar_is_grouped_in_order() {
     // Every command's id appears once.
     for command in COMMANDS.iter() {
         assert_eq!(COMMANDS.iter().filter(|c| c.id == command.id).count(), 1);
+    }
+}
+
+#[test]
+fn stop_takes_the_place_of_evaluate_while_the_engine_runs() {
+    for command in toolbar(Group::Edit) {
+        assert_eq!(command.in_toolbar(false).id, command.id);
+        let running = command.in_toolbar(true).id;
+        match command.id {
+            CommandId::Evaluate => assert_eq!(running, CommandId::Stop),
+            id => assert_eq!(running, id),
+        }
     }
 }
 

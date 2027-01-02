@@ -44,7 +44,7 @@ const OPERATIONS: [Command; 37] = [
         "Enter",
         Action::Evaluate,
     ),
-    command(CommandId::Stop, Some(Group::Edit), "Esc", Action::Stop),
+    command(CommandId::Stop, None, "Esc", Action::Stop),
     command(CommandId::Undo, Some(Group::Edit), "Ctrl+Z", Action::Undo),
     command(CommandId::Redo, Some(Group::Edit), "Ctrl+Y", Action::Redo),
     command(CommandId::SelectAll, None, "Ctrl+A", Action::SelectAll),
