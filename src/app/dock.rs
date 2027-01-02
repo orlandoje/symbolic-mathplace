@@ -43,6 +43,7 @@ impl View {
                 .occlude()
                 // A click on the dock is not a click on the formula under it.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
                 .bg(rgb(MANTLE))
                 .border_l_1()
                 .border_color(rgb(SURFACE0))

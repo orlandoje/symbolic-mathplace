@@ -58,6 +58,7 @@ fn show(row: &Row) -> String {
         .collect()
 }
 
+mod clipboard;
 mod editing;
 mod matrix;
 mod symbols;

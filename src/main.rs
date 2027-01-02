@@ -9,6 +9,7 @@ mod kernel;
 mod layout;
 mod meaning;
 mod model;
+mod plain;
 mod symbols;
 mod variables;
 mod vertical_text;

@@ -37,7 +37,7 @@ pub static COMMANDS: LazyLock<Vec<Command>> = LazyLock::new(|| {
     commands
 });
 
-const OPERATIONS: [Command; 36] = [
+const OPERATIONS: [Command; 39] = [
     command(
         CommandId::Evaluate,
         Some(Group::Edit),
@@ -48,6 +48,9 @@ const OPERATIONS: [Command; 36] = [
     command(CommandId::Redo, Some(Group::Edit), "Ctrl+Y", Action::Redo),
     command(CommandId::SelectAll, None, "Ctrl+A", Action::SelectAll),
     command(CommandId::Clear, None, "", Action::Clear),
+    command(CommandId::Cut, None, "Ctrl+X", Action::Cut),
+    command(CommandId::Copy, None, "Ctrl+C", Action::Copy),
+    command(CommandId::Paste, None, "Ctrl+V", Action::Paste),
     command(CommandId::ToggleToolbars, None, "", Action::ToggleToolbars),
     command(
         CommandId::Fraction,

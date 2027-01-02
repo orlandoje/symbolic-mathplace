@@ -26,6 +26,7 @@ Run the tests with `cargo test`.
 | arrows, Home, End, Tab | move; Tab goes to the next empty slot |
 | Shift+arrows, drag, Ctrl+A | select |
 | Ctrl+Z, Ctrl+Y | undo, redo |
+| Ctrl+X, Ctrl+C, Ctrl+V, right-click | cut, copy, paste |
 | `:=` | define a variable: `a := 2`, then Enter |
 | Enter | evaluate, or define |
 

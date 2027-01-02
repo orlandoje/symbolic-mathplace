@@ -21,6 +21,14 @@ impl View {
         handled
     }
 
+    /// What has the caret: the field of a variable, or else the formula.
+    pub(super) fn focused_editor(&self) -> &Editor {
+        match self.variables.focus() {
+            Some(focus) => &focus.editor,
+            None => &self.editor,
+        }
+    }
+
     /// Changes what has the caret: the field of a variable, or else the formula.
     pub(super) fn edit_focused(&mut self, change: impl FnOnce(&mut Editor) -> bool) -> bool {
         if self.variables.focus().is_some() {
@@ -84,6 +92,12 @@ impl View {
     pub(super) fn run(&mut self, action: Action, cx: &mut Context<Self>) {
         if action == Action::Evaluate {
             self.evaluate(cx);
+        } else if action == Action::Cut {
+            self.cut(cx);
+        } else if action == Action::Copy {
+            self.copy(cx);
+        } else if action == Action::Paste {
+            self.paste(cx);
         } else if action == Action::PickMatrix {
             self.palette = None;
             self.matrix_picker = Some(MatrixPicker::default());

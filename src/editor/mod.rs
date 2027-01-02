@@ -193,11 +193,14 @@ impl Editor {
     }
 }
 
+mod clipboard;
 mod delete;
 mod matrix;
 mod movement;
 mod typing;
 
+#[cfg(test)]
+pub use clipboard::PASTE_LIMIT;
 use matrix::alt_chord;
 pub use matrix::{MatrixAt, MatrixOp, Relative};
 

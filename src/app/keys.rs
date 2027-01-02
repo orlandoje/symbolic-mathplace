@@ -4,7 +4,7 @@ use gpui::{Context, KeyDownEvent, Window};
 
 use super::View;
 use crate::{
-    commands::{Outcome, Palette, PickerOutcome},
+    commands::{Action, Outcome, Palette, PickerOutcome},
     editor::Key,
 };
 
@@ -20,6 +20,14 @@ impl View {
             return;
         }
         let opens = keystroke.key == "f1" || (keystroke.modifiers.control && keystroke.key == "p");
+        // The menu goes with any key; Esc does nothing else.
+        if self.menu.take().is_some() {
+            cx.notify();
+            if keystroke.key == "escape" {
+                cx.stop_propagation();
+                return;
+            }
+        }
         let handled = if opens {
             self.matrix_picker = None;
             self.palette = self.palette.is_none().then(Palette::default);
@@ -52,10 +60,13 @@ impl View {
                 alt: keystroke.modifiers.alt,
             };
             let mut handled = false;
-            if self.variables.is_active() {
+            if self.variables.is_active() && clipboard_chord(&key).is_none() {
                 self.track_variables(|variables| handled = variables.key(&key));
             }
             if handled {
+                true
+            } else if let Some(action) = clipboard_chord(&key) {
+                self.run(action, cx);
                 true
             } else if key.name == "enter" {
                 self.evaluate(cx);
@@ -95,5 +106,17 @@ impl View {
                 self.run(action, cx);
             }
         }
+    }
+}
+
+fn clipboard_chord(key: &Key) -> Option<Action> {
+    if !key.control || key.shift || key.alt {
+        return None;
+    }
+    match key.name {
+        "x" => Some(Action::Cut),
+        "c" => Some(Action::Copy),
+        "v" => Some(Action::Paste),
+        _ => None,
     }
 }

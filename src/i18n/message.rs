@@ -11,6 +11,7 @@ pub enum Msg {
     EnterEvaluates,
     Evaluating,
     StillEvaluating,
+    PasteTooBig,
     // Command palette.
     TypeACommand,
     NoMatchingCommand,
