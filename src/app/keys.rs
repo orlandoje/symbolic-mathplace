@@ -43,6 +43,9 @@ impl View {
             };
             self.palette_key(&key, text, cx);
             true
+        } else if keystroke.key == "escape" && self.running.is_some() {
+            self.stop();
+            true
         } else {
             let key = Key {
                 name: &keystroke.key,

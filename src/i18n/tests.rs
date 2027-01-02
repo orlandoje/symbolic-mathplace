@@ -3,7 +3,6 @@ use super::*;
 #[test]
 fn messages_carry_their_details() {
     assert_eq!(Msg::Unexpected('x').text(), "Unexpected “x”");
-    assert_eq!(Msg::NoAnswerAfter(30).text(), "No answer after 30 seconds");
     assert_eq!(Msg::Raw("Not activated.".into()).text(), "Not activated.");
 }
 

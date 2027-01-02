@@ -69,6 +69,18 @@ fn the_toolbar_is_grouped_in_order() {
 }
 
 #[test]
+fn stop_takes_the_place_of_evaluate_while_the_engine_runs() {
+    for command in toolbar(Group::Edit) {
+        assert_eq!(command.in_toolbar(false).id, command.id);
+        let running = command.in_toolbar(true).id;
+        match command.id {
+            CommandId::Evaluate => assert_eq!(running, CommandId::Stop),
+            id => assert_eq!(running, id),
+        }
+    }
+}
+
+#[test]
 fn every_group_has_buttons_and_is_listed() {
     for group in [Group::Edit, Group::Templates, Group::Symbols] {
         assert!(GROUPS.contains(&group), "{group:?} is not in GROUPS");

@@ -65,10 +65,9 @@ pub(super) fn en(msg: &Msg) -> String {
         NotSupportedForVectors => "This is not supported for vectors or matrices yet".into(),
         CouldNotStartEngine(error) => format!("Could not start wolframscript: {error}"),
         EngineNoOutput => "No output from wolframscript".into(),
-        EngineTookTooLong => "Wolfram Engine took too long".into(),
         EngineReadFailed => "Reading wolframscript failed".into(),
         EngineNoAnswer => "Wolfram Engine gave no answer".into(),
-        NoAnswerAfter(seconds) => format!("No answer after {seconds} seconds"),
+        Stopped => "Evaluation stopped".into(),
         UnreadableAnswer => "Unreadable answer".into(),
         Raw(text) => text.clone(),
     }
@@ -79,6 +78,7 @@ fn command_name(id: CommandId) -> &'static str {
     use CommandId::*;
     match id {
         Evaluate => "Evaluate",
+        Stop => "Stop",
         Undo => "Undo",
         Redo => "Redo",
         SelectAll => "Select all",
@@ -161,6 +161,7 @@ fn command_aliases(id: CommandId) -> &'static str {
     use CommandId::*;
     match id {
         Evaluate => "calculate, compute, solve, simplify, run, equals",
+        Stop => "cancel, abort, interrupt, kill, end evaluation",
         Undo => "back, revert",
         Redo => "again, forward",
         SelectAll => "everything",

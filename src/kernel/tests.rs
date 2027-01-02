@@ -5,6 +5,10 @@ use super::*;
 use crate::model::Node;
 use crate::{editor::Editor, meaning};
 
+fn evaluate(expression: &str) -> Result<Answer, Msg> {
+    Run::default().job(expression.into())()
+}
+
 fn s(text: &str) -> Value {
     json!(text.chars().map(|c| c as u32).collect::<Vec<_>>())
 }
@@ -111,7 +115,6 @@ fn output_is_read_after_any_messages() {
     assert_eq!(read(&ok), Ok(Answer::Formula(syms("2"))));
     let text = format!("mp:[\"$Failed\",{}]", s("CubeRoot[x]"));
     assert_eq!(read(&text), Ok(Answer::Text("CubeRoot[x]".into())));
-    assert!(read("mp:\"timeout\"").unwrap_err() == Msg::NoAnswerAfter(30));
     assert_eq!(
         read("\nNot activated.\n"),
         Err(Msg::Raw("Not activated.".into()))
@@ -121,6 +124,53 @@ fn output_is_read_after_any_messages() {
 #[test]
 fn the_expression_is_substituted_once() {
     assert!(program("Plus[1, 2]").contains("value = Plus[1, 2];"));
+}
+
+/// A process that would outlast the test if nothing ended it.
+#[cfg(unix)]
+fn sleeper() -> std::process::Command {
+    let mut command = std::process::Command::new("sleep");
+    command.arg("600");
+    command
+}
+
+#[cfg(unix)]
+#[test]
+fn stopping_or_dropping_a_run_ends_its_process() {
+    for drop_it in [false, true] {
+        let run = Run::default();
+        let state = run.0.clone();
+        let worker = std::thread::spawn(move || finish(sleeper(), &state));
+        while run.0.lock().unwrap().child.is_none() && !worker.is_finished() {
+            std::thread::yield_now();
+        }
+        if drop_it {
+            drop(run);
+        } else {
+            run.stop();
+        }
+        assert_eq!(worker.join().unwrap(), Err(Msg::Stopped));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_stopped_before_it_starts_starts_nothing() {
+    let run = Run::default();
+    run.stop();
+    assert_eq!(finish(sleeper(), &run.0), Err(Msg::Stopped));
+    assert!(run.0.lock().unwrap().child.is_none());
+}
+
+#[test]
+#[ignore = "needs an activated Wolfram Engine"]
+fn the_engine_can_be_stopped() {
+    let run = Run::default();
+    let job = run.job("Pause[600]".into());
+    let worker = std::thread::spawn(job);
+    std::thread::sleep(std::time::Duration::from_secs(10));
+    run.stop();
+    assert_eq!(worker.join().unwrap(), Err(Msg::Stopped));
 }
 
 #[test]
